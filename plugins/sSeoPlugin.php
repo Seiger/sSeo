@@ -251,13 +251,9 @@ Event::listen('evolution.OnLoadSettings', function($params) {
         }
 
         // Check request slashes count
-        if (preg_match("/(\/){2,}/", $requestUri)) {
-            $requestUriArr = explode('/', $requestUri);
-            $requestUriArr = array_diff($requestUriArr, ['']);
-            $requestUri = implode('/', $requestUriArr);
-            if (strpos($requestUri,"/")) {
-                $requestUri = '/'.$requestUri;
-            }
+        $collapsedUri = RedirectGuard::collapseSlashes($requestUri);
+        if ($collapsedUri !== $requestUri) {
+            $requestUri = $collapsedUri;
             $redirect = true;
         }
 

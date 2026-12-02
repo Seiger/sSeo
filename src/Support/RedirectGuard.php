@@ -52,6 +52,17 @@ class RedirectGuard
     }
 
     /**
+     * Collapse repeated slashes in the path of a REQUEST_URI, leaving the query string as sent.
+     */
+    public static function collapseSlashes(string $requestUri): string
+    {
+        $parts = explode('?', $requestUri, 2);
+        $parts[0] = (string)preg_replace('#/{2,}#', '/', $parts[0]);
+
+        return implode('?', $parts);
+    }
+
+    /**
      * @param array<int, mixed> $prefixes
      * @return string[]
      */

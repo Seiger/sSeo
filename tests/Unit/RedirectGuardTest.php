@@ -94,6 +94,14 @@ class RedirectGuardTest extends TestCase
         $this->assertSame('catalog', RedirectGuard::relativePath('/catalog', ''));
     }
 
+    public function testCollapseSlashesLeavesQueryStringAlone(): void
+    {
+        $this->assertSame('/search/x', RedirectGuard::collapseSlashes('/search//x'));
+        $this->assertSame('/search/x?u=y//z', RedirectGuard::collapseSlashes('/search//x?u=y//z'));
+        $this->assertSame('/login?next=https://site.test/page', RedirectGuard::collapseSlashes('/login?next=https://site.test/page'));
+        $this->assertSame('/about', RedirectGuard::collapseSlashes('//about'));
+    }
+
     public function testNormalizePrefixesDropsInvalidAndDuplicateValues(): void
     {
         $this->assertSame(
