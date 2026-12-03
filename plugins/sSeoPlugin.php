@@ -251,13 +251,9 @@ Event::listen('evolution.OnLoadSettings', function($params) {
         }
 
         // Check request slashes count
-        if (preg_match("/(\/){2,}/", $requestUri)) {
-            $requestUriArr = explode('/', $requestUri);
-            $requestUriArr = array_diff($requestUriArr, ['']);
-            $requestUri = implode('/', $requestUriArr);
-            if (strpos($requestUri,"/")) {
-                $requestUri = '/'.$requestUri;
-            }
+        $collapsedUri = RedirectGuard::collapseSlashes($requestUri);
+        if ($collapsedUri !== $requestUri) {
+            $requestUri = $collapsedUri;
             $redirect = true;
         }
 
@@ -272,7 +268,7 @@ Event::listen('evolution.OnLoadSettings', function($params) {
         }
 
         // Check request end
-        if ($requestUri != '/' && evo()->getConfig('friendly_urls', false) && trim(evo()->getConfig('friendly_url_suffix', ''))) {
+        if (evo()->getConfig('friendly_urls', false) && trim(evo()->getConfig('friendly_url_suffix', ''))) {
             $requestUriArr = explode('?', $requestUri);
             $langIndex = '';
             $requestExtension = strtolower(pathinfo($requestUriArr[0] ?? '', PATHINFO_EXTENSION));
@@ -284,6 +280,7 @@ Event::listen('evolution.OnLoadSettings', function($params) {
 
             if (
                 !in_array($requestExtension, $skipSuffixExtensions, true)
+                && $requestUriArr[0] != '/'
                 && $requestUriArr[0] != $langIndex
                 && !str_ends_with($requestUriArr[0], evo()->getConfig('friendly_url_suffix', ''))
             ) {
