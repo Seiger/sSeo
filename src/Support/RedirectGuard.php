@@ -12,6 +12,18 @@ class RedirectGuard
     public const REDIRECTABLE_METHODS = ['GET', 'HEAD'];
 
     /**
+     * Files the CMS may answer itself (a sitemap, a beacon script served by a package route, a generated
+     * image): their URL is final, so the friendly URL suffix is never appended to it.
+     */
+    public const FILE_EXTENSIONS = [
+        'xml', 'txt', 'json', 'webmanifest',
+        'js', 'mjs', 'css', 'map',
+        'png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'svg', 'ico',
+        'woff', 'woff2', 'ttf', 'otf', 'eot',
+        'pdf', 'csv', 'zip', 'gz', 'mp3', 'mp4', 'webm',
+    ];
+
+    /**
      * @param string $method HTTP method of the current request
      * @param string $requestUri Raw REQUEST_URI (path + optional query)
      * @param string $baseUrl Site base URL path, e.g. "/" or "/shop/"
@@ -32,6 +44,24 @@ class RedirectGuard
         }
 
         return false;
+    }
+
+    /**
+     * Whether the friendly URL suffix belongs on this path: not on the domain root, a language root,
+     * a path that already ends with it, or a file.
+     *
+     * @param string $path Request path without the query string, e.g. "/catalog/item"
+     * @param string $suffix The friendly_url_suffix setting, e.g. "/" or ".html"
+     * @param string $langIndex The current language root ("/en/"), or "" without sLang
+     */
+    public static function needsSuffix(string $path, string $suffix, string $langIndex = ''): bool
+    {
+        if ($path === '/' || $path === '' || trim($suffix) === '' || ($langIndex !== '' && $path === $langIndex)) {
+            return false;
+        }
+
+        return !str_ends_with($path, $suffix)
+            && !in_array(strtolower(pathinfo($path, PATHINFO_EXTENSION)), self::FILE_EXTENSIONS, true);
     }
 
     /**

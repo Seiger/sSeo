@@ -109,4 +109,34 @@ class RedirectGuardTest extends TestCase
             RedirectGuard::normalizePrefixes(['api', '/api/', 'mcp', '', '  ', null, 42 => '/a/b/', ['x']])
         );
     }
+
+    public function testPagesGetTheSuffix(): void
+    {
+        $this->assertTrue(RedirectGuard::needsSuffix('/catalog/item', '/'));
+        $this->assertTrue(RedirectGuard::needsSuffix('/catalog/item', '.html'));
+        $this->assertTrue(RedirectGuard::needsSuffix('/en/catalog', '/', '/en/'));
+    }
+
+    public function testRootsAndSuffixedPathsKeepTheirUrl(): void
+    {
+        $this->assertFalse(RedirectGuard::needsSuffix('/', '/'));
+        $this->assertFalse(RedirectGuard::needsSuffix('/en/', '/', '/en/'));
+        $this->assertFalse(RedirectGuard::needsSuffix('/catalog/', '/'));
+        $this->assertFalse(RedirectGuard::needsSuffix('/catalog/item.html', '.html'));
+        $this->assertFalse(RedirectGuard::needsSuffix('/catalog/item', ''));
+    }
+
+    /**
+     * A package route that serves a file (aAnalytics' /assets/e.js) answered 301 to "/assets/e.js/", a 404.
+     */
+    #[DataProvider('files')]
+    public function testFilesKeepTheirUrl(string $path): void
+    {
+        $this->assertFalse(RedirectGuard::needsSuffix($path, '/'));
+    }
+
+    public static function files(): array
+    {
+        return [['/sitemap.xml'], ['/robots.txt'], ['/assets/e.js'], ['/assets/v.js'], ['/app.CSS'], ['/img/a.webp'], ['/site.webmanifest']];
+    }
 }
