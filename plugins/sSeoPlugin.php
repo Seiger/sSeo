@@ -589,10 +589,20 @@ Event::listen('evolution.sArticlesAfterContentSave', function($params) use ($sse
  * Add Menu item
  */
 Event::listen('evolution.OnManagerMenuPrerender', function($params) {
+    $iconHtml = '<i class="'.__('sSeo::global.icon').'"></i>';
+    if (function_exists('svg')) {
+        // The 3.6 manager ships no Font Awesome: the same glyph from the Tabler set, in the menu colour.
+        $iconHtml = svg('tabler-chart-line', '', [
+            'aria-hidden' => 'true',
+            'focusable' => 'false',
+            'style' => 'flex:0 0 auto;display:inline-block;',
+        ])->toHtml();
+    }
+
     $menu['sseo'] = [
         'sseo',
         'tools',
-        '<i class="'.__('sSeo::global.icon').'"></i>'.__('sSeo::global.title'),
+        $iconHtml.__('sSeo::global.title'),
         sSeo::route('sSeo.dashboard'),
         __('sSeo::global.title'),
         "",
