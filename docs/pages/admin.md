@@ -44,3 +44,15 @@ Paths under `/api` and the sApi prefix (`SAPI_BASE_PATH`) are skipped. Add other
 ```php
 "redirect_skip_prefixes" => ["mcp", "webhooks"],
 ```
+
+### Links with case-sensitive tokens
+
+sSeo preserves the complete path and query string for registered routes with a `{token}` or `{token?}` parameter and for `/payment-callback` and its descendants. For example, `/gift-card/AbC123` keeps its case and receives no suffix when the route is `gift-card/{token}`. Protocol and WWW settings still apply.
+
+For routes with other parameter names or routes registered after `OnLoadSettings`, add site-relative prefixes to the same configuration file. On a site installed under `/shop/`, this example covers `/shop/partner/return/AbC123`.
+
+```php
+"redirect_preserve_prefixes" => ["partner/return"],
+```
+
+Each prefix matches whole path segments. An entry in `redirect_skip_prefixes` takes precedence and skips all canonical redirects. If a browser or proxy cached an older 301, clear that entry and retry the original link. The server cannot recover the token's case from the redirected URL.

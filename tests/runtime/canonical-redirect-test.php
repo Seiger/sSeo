@@ -32,19 +32,40 @@ function evo()
 require __DIR__ . '/bootstrap.php';
 if (PHP_SAPI === 'cli-server') {
     define('IN_MANAGER_MODE', false);
-    define('EVO_BASE_URL', '/');
+    define('EVO_BASE_URL', $_SERVER['HTTP_X_BASE'] ?? '/');
     $GLOBALS['seoApp'] = new Illuminate\Container\Container();
     $container = app();
-    $container->instance('config', new Illuminate\Config\Repository([]));
+    $container->instance('config', new Illuminate\Config\Repository([
+        'seiger' => ['settings' => ['sSeo' => [
+            'manage_www' => (int)($_SERVER['HTTP_X_WWW'] ?? 0),
+            'redirect_skip_prefixes' => ['mcp'],
+            'redirect_preserve_prefixes' => ['/partner/return/'],
+        ]]],
+    ]));
     $GLOBALS['seoFixture'] = new class($_SERVER['HTTP_X_SUFFIX']) {
         private string $suffix;
         public function __construct(string $suffix) { $this->suffix = $suffix; }
         public function getConfig($key, $default = null) {
-            return ['server_protocol' => 'http', 'friendly_urls' => 1, 'friendly_url_suffix' => $this->suffix][$key] ?? $default;
+            return ['server_protocol' => $_SERVER['HTTP_X_PROTOCOL'] ?? 'http', 'friendly_urls' => 1, 'friendly_url_suffix' => $this->suffix][$key] ?? $default;
         }
     };
     $dispatcher = new Illuminate\Events\Dispatcher($container);
     $container->instance('events', $dispatcher);
+    // As in Evo, routes exist before processRoutes() binds the request.
+    $router = new Illuminate\Routing\Router($dispatcher, $container);
+    if (!isset($_SERVER['HTTP_X_NO_ROUTER'])) {
+        $container->instance('router', $router);
+    }
+    $neverDispatch = static fn () => throw new RuntimeException('SEO must not dispatch routes');
+    $router->get('gift-card/Help', $neverDispatch);
+    $router->get('gift-card/{token}', $neverDispatch);
+    $router->get('pay/{token?}', $neverDispatch);
+    $router->get('t/{token}', $neverDispatch)->where('token', '[A-Za-z0-9]+');
+    $router->get('product/{slug}', $neverDispatch);
+    $router->get('preview/{tokenId}', $neverDispatch);
+    $router->domain('www.winter.test')->get('voucher/{token}', $neverDispatch);
+    $router->post('post-only/{token}', $neverDispatch);
+    $router->fallback($neverDispatch);
     Illuminate\Support\Facades\Facade::setFacadeApplication($container);
     require dirname(__DIR__, 2) . '/plugins/sSeoPlugin.php';
     $dispatcher->dispatch('evolution.OnLoadSettings', [[]]);
@@ -57,10 +78,14 @@ if (PHP_SAPI === 'cli-server') {
  *
  * @since 1.4.0
  */
-function fetch(int $port, string $target, string $suffix): array
+function fetch(int $port, string $target, string $suffix, string $method = 'GET', array $headers = []): array
 {
     $socket = fsockopen('127.0.0.1', $port);
-    fwrite($socket, "GET {$target} HTTP/1.0\r\nHost: site.test\r\nX-Suffix: {$suffix}\r\n\r\n");
+    $request = "{$method} {$target} HTTP/1.0\r\n";
+    foreach ($headers + ['Host' => 'site.test', 'X-Suffix' => $suffix] as $key => $value) {
+        $request .= "{$key}: {$value}\r\n";
+    }
+    fwrite($socket, $request . "\r\n");
     [$head, $body] = explode("\r\n\r\n", stream_get_contents($socket), 2);
     fclose($socket);
     preg_match('#^HTTP/\S+ (\d+)#', $head, $status);
@@ -82,6 +107,15 @@ try {
         ['.html', '//?q=a//b', 'http://site.test/?q=a//b'],
         ['/', '/About//us?next=https://site.test/page', 'http://site.test/about/us/?next=https://site.test/page'],
         ['.html', '/About//us?next=https://site.test/page', 'http://site.test/about/us.html?next=https://site.test/page'],
+        ['.html', '/Catalog?token=AbC+index.php%2F&SRSltid=xyz&x=1&x=2', 'http://site.test/catalog.html?token=AbC+index.php%2F&x=1&x=2'],
+        ['.html', '/product/Metal', 'http://site.test/product/metal.html'],
+        ['.html', '/gift-card/Help', 'http://site.test/gift-card/help.html'],
+        ['.html', '/preview/AbC123', 'http://site.test/preview/abc123.html'],
+        ['.html', '/voucher/AbC123', 'http://site.test/voucher/abc123.html'],
+        ['.html', '/post-only/ABC', 'http://site.test/post-only/abc.html'],
+        ['.html', '/t/Not-A-Token', 'http://site.test/t/not-a-token.html'],
+        ['.html', '/partner/returns/ABC', 'http://site.test/partner/returns/abc.html'],
+        ['.html', '/payment-callbacks/ABC', 'http://site.test/payment-callbacks/abc.html'],
     ];
     foreach ($cases as [$suffix, $target, $expected]) {
         [$status, $location] = fetch($port, $target, $suffix);
@@ -94,7 +128,57 @@ try {
             throw new RuntimeException("Canonical URL {$canonical} with suffix {$suffix} redirected again: {$status} {$location}");
         }
     }
-    echo 'PASS ' . count($cases) . " canonical redirect cases (actual listener, built-in server)\n";
+    $query = '?token=AbC%2F+index.php&x=1&x=2&srsltid=keep&next=https://site.test/A';
+    $targets = [
+        '/t/AbC123', '/gift-card/AbC123', '/gift-card/A%2BB', '/pay/AbC123', '/pay/lowercase',
+        '/payment-callback', '/payment-callback/Stripe/AbC123', '/partner/return/AbC123',
+    ];
+    $checks = 0;
+    foreach (['/', '/shop/'] as $base) {
+        foreach (['GET', 'HEAD'] as $method) {
+            foreach ($targets as $path) {
+                $target = rtrim($base, '/') . $path . $query;
+                foreach (['/', '.html'] as $suffix) {
+                    [$status, $location] = fetch($port, $target, $suffix, $method, ['X-Base' => $base]);
+                    if ($status !== 200 || $location !== '') {
+                        throw new RuntimeException("Unexpected redirect for {$method} {$target}: {$status} {$location}");
+                    }
+                    $checks++;
+                }
+                $headers = ['X-Base' => $base, 'X-Protocol' => 'https', 'X-WWW' => '2'];
+                [$status, $location] = fetch($port, $target, '.html', $method, $headers);
+                if ($status !== 301 || $location !== 'https://www.site.test' . $target) {
+                    throw new RuntimeException("Origin redirect changed {$target}: {$status} {$location}");
+                }
+                $checks++;
+            }
+        }
+    }
+    $skip = ['X-Base' => '/shop/', 'X-Protocol' => 'https', 'X-WWW' => '2'];
+    foreach (['payment-callback', 'partner/return'] as $prefix) {
+        $target = "/shop/{$prefix}/AbC123" . $query;
+        [$status, $location] = fetch($port, $target, '.html', 'GET', $skip + ['X-No-Router' => '1']);
+        if ($status !== 301 || $location !== 'https://www.site.test' . $target) {
+            throw new RuntimeException("Prefix without a router changed: {$status} {$location}");
+        }
+        $checks++;
+    }
+    foreach ([['www.winter.test', 1, 'winter.test'], ['winter.test', 2, 'www.winter.test']] as [$from, $www, $to]) {
+        $headers = ['Host' => $from, 'X-WWW' => $www];
+        [$status, $location] = fetch($port, '/voucher/AbC123' . $query, '.html', 'GET', $headers);
+        if ($status !== 301 || $location !== "http://{$to}/voucher/AbC123" . $query) {
+            throw new RuntimeException("Domain-specific token route changed: {$status} {$location}");
+        }
+        $checks++;
+    }
+    foreach ([['GET', 'api'], ['HEAD', 'mcp'], ['POST', 'pay'], ['PUT', 'catalog'], ['DELETE', 'catalog']] as [$method, $prefix]) {
+        [$status, $location] = fetch($port, "/shop/{$prefix}/AbC123", '.html', $method, $skip);
+        if ($status !== 200 || $location !== '') {
+            throw new RuntimeException("Unexpected redirect for {$method} {$prefix}: {$status} {$location}");
+        }
+        $checks++;
+    }
+    echo 'PASS ' . count($cases) . " document redirects and {$checks} route checks (actual listener, built-in server)\n";
 } finally {
     proc_terminate($server);
     proc_close($server);

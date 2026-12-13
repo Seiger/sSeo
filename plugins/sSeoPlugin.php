@@ -211,7 +211,7 @@ Event::listen('evolution.OnLoadSettings', function($params) {
         if (config('seiger.settings.sSeo.manage_www', 0) > 0) {
             if (str_starts_with($domen, 'www.')) {
                 if (config('seiger.settings.sSeo.manage_www', 0) == 1) {
-                    $domen = ltrim($domen, 'www.');
+                    $domen = substr($domen, 4);
                     $redirect = true;
                 }
             } else {
@@ -227,69 +227,46 @@ Event::listen('evolution.OnLoadSettings', function($params) {
 
         $requestUri = $_SERVER['REQUEST_URI'];
 
-        // Remove external tracking params from canonical storefront URLs.
-        $requestUriParts = parse_url($requestUri);
-        if ($requestUriParts !== false && !empty($requestUriParts['query'])) {
-            parse_str($requestUriParts['query'], $queryParams);
-            $cleanQueryParams = $queryParams;
-            foreach (array_keys($cleanQueryParams) as $queryParam) {
-                if (in_array(Str::lower((string)$queryParam), ['srsltid', 'srsltiid'], true)) {
-                    unset($cleanQueryParams[$queryParam]);
+        $origins = [[$requestProtocol, $_SERVER['HTTP_HOST']]];
+        if ($redirect) {
+            $origins[] = [evo()->getConfig('server_protocol', 'http'), $domen];
+        }
+        $preserveUri = RedirectGuard::preserveUri(
+            strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET'),
+            $requestUri,
+            (string)EVO_BASE_URL,
+            $origins,
+            (array)config('seiger.settings.sSeo.redirect_preserve_prefixes', []),
+            app()->bound('router') ? app('router')->getRoutes() : null
+        );
+
+        if (!$preserveUri) {
+            [$path, $query] = array_pad(explode('?', $requestUri, 2), 2, null);
+            $path = RedirectGuard::collapseSlashes($path);
+            if (preg_match('/[A-Z]/', $path)) {
+                $path = Str::lower($path);
+            }
+
+            if (evo()->getConfig('friendly_urls', false)) {
+                $suffix = (string)evo()->getConfig('friendly_url_suffix', '');
+                $langIndex = evo()->getConfig('check_sLang', false) ? '/' . evo()->getLocale() . '/' : '';
+                if (RedirectGuard::needsSuffix($path, $suffix, $langIndex)) {
+                    $path .= $suffix;
+                }
+                $path = str_replace('index.php', '', $path);
+            }
+
+            $requestUri = $path;
+            if ($query !== null) {
+                $clean = RedirectGuard::withoutTracking($query);
+                if ($clean !== '' || $query === '') {
+                    $requestUri .= '?' . $clean;
                 }
             }
-
-            if ($cleanQueryParams !== $queryParams) {
-                $requestUri = (string)($requestUriParts['path'] ?? '/');
-                if (!empty($cleanQueryParams)) {
-                    $requestUri .= '?' . http_build_query($cleanQueryParams);
-                }
-                if (isset($requestUriParts['fragment'])) {
-                    $requestUri .= '#' . $requestUriParts['fragment'];
-                }
-                $redirect = true;
-            }
-        }
-
-        // Check request slashes count
-        $collapsedUri = RedirectGuard::collapseSlashes($requestUri);
-        if ($collapsedUri !== $requestUri) {
-            $requestUri = $collapsedUri;
-            $redirect = true;
-        }
-
-        // Check request path uppercase letters
-        if (preg_match_all("/[A-Z]/", $requestUri)) {
-            $requestUriArr = explode('?', $requestUri);
-            if (preg_match_all("/[A-Z]/", $requestUriArr[0])) {
-                $requestUriArr[0] = Str::lower($requestUriArr[0]);
-                $requestUri = implode('?', $requestUriArr);
-                $redirect = true;
-            }
-        }
-
-        // Check request end
-        if (evo()->getConfig('friendly_urls', false) && trim(evo()->getConfig('friendly_url_suffix', ''))) {
-            $requestUriArr = explode('?', $requestUri);
-            $langIndex = '';
-
-            if (evo()->getConfig('check_sLang', false)) {
-                $langIndex = '/' . evo()->getLocale() . '/';
-            }
-
-            if (RedirectGuard::needsSuffix($requestUriArr[0] ?? '', (string)evo()->getConfig('friendly_url_suffix', ''), $langIndex)) {
-                $requestUriArr[0] = $requestUriArr[0] . evo()->getConfig('friendly_url_suffix', '');
-                $requestUri = implode('?', $requestUriArr);
-                $redirect = true;
-            }
+            $redirect = $redirect || $requestUri !== $_SERVER['REQUEST_URI'];
         }
 
         $url .= $requestUri;
-
-        // Remove index.php
-        if (evo()->getConfig('friendly_urls', false) && Str::contains($url, 'index.php')) {
-            $redirect = true;
-            $url = str_replace('index.php', '', $url);
-        }
 
         // Check redirect
         if ($redirect) {

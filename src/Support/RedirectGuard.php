@@ -1,5 +1,8 @@
 <?php namespace Seiger\sSeo\Support;
 
+use Illuminate\Http\Request;
+use Illuminate\Routing\RouteCollectionInterface;
+
 /**
  * Decide whether a front-end request may be canonicalized with a 301 redirect.
  *
@@ -36,14 +39,90 @@ class RedirectGuard
             return true;
         }
 
-        $requestPath = self::relativePath($requestUri, $baseUrl);
-        foreach (self::normalizePrefixes($skipPrefixes) as $prefix) {
+        return self::matchesPrefix(self::relativePath($requestUri, $baseUrl), $skipPrefixes);
+    }
+
+    /**
+     * Match complete segments relative to the installation directory.
+     *
+     * @param array<int, mixed> $prefixes
+     * @since 1.4.0
+     */
+    private static function matchesPrefix(string $requestPath, array $prefixes): bool
+    {
+        foreach (self::normalizePrefixes($prefixes) as $prefix) {
             if ($requestPath === $prefix || str_starts_with($requestPath, $prefix . '/')) {
                 return true;
             }
         }
 
         return false;
+    }
+
+    /**
+     * Keep opaque route data intact while still allowing protocol and WWW redirects.
+     *
+     * OnLoadSettings precedes binding the CMS request. Check both hosts when
+     * redirecting, without dispatching routes or binding shared route parameters.
+     *
+     * @param list<array{string, string}> $origins Original and canonical scheme/host pairs.
+     * @param array<int, mixed> $prefixes Additional site-relative paths to preserve.
+     * @since 1.4.0
+     */
+    public static function preserveUri(
+        string $method,
+        string $requestUri,
+        string $baseUrl,
+        array $origins,
+        array $prefixes,
+        ?RouteCollectionInterface $routes
+    ): bool {
+        $relative = self::relativePath($requestUri, $baseUrl);
+        if (self::matchesPrefix(rawurldecode($relative), ['payment-callback', ...$prefixes])) {
+            return true;
+        }
+
+        $candidates = $routes?->get($method) ?? [];
+        $isToken = static fn ($route): bool => !$route->isFallback
+            && (str_contains($route->uri(), '{token}') || str_contains($route->uri(), '{token?}'));
+        if (!array_any($candidates, $isToken)) {
+            return false;
+        }
+
+        foreach ($origins as [$scheme, $host]) {
+            $request = new Request(server: [
+                'REQUEST_METHOD' => $method,
+                'REQUEST_URI' => '/' . $relative,
+                'HTTP_HOST' => $host,
+                'HTTPS' => $scheme === 'https' ? 'on' : 'off',
+            ]);
+            // A specific page registered before a wildcard still owns its URL.
+            $matched = array_find($candidates, static fn ($route) => !$route->isFallback && $route->matches($request));
+            if ($matched && $isToken($matched)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Remove tracking keys from a document query without decoding or rebuilding
+     * other fields, including repeated keys, tokens and nested URLs.
+     *
+     * @since 1.4.0
+     */
+    public static function withoutTracking(string $query): string
+    {
+        $fields = explode('&', $query);
+        foreach ($fields as $i => $field) {
+            $key = urldecode(explode('=', $field, 2)[0]);
+            if (in_array(strtolower(explode('[', $key, 2)[0]), ['srsltid', 'srsltiid'], true)) {
+                unset($fields[$i]);
+            }
+        }
+
+        return implode('&', $fields);
     }
 
     /**
