@@ -162,7 +162,7 @@
                     @lang('sSeo::global.you_shure_delete_redirect')
                 </p>
             `;
-            message = message.replace(':uri', uri);
+            message = window.sSeo.redirectDeleteMessage(message, uri);
 
             alertify.confirm()
                 .set({

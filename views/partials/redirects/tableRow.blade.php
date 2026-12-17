@@ -24,7 +24,9 @@
         @endforeach
     @endif
     <td class="px-4 py-2 text-center">
-        <button class="text-rose-600 hover:text-rose-800" onclick="deleteRedirect({{$item->id}}, '{{$item->old_url}}');">
+        <button type="button" class="text-rose-600 hover:text-rose-800"
+                data-redirect-id="{{$item->id}}" data-redirect-uri="{{$item->old_url}}"
+                onclick="deleteRedirect(this.dataset.redirectId, this.dataset.redirectUri);">
             <i data-lucide="trash-2" class="w-4 h-4"></i>
         </button>
     </td>

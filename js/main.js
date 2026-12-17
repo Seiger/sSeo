@@ -1,6 +1,22 @@
 window.sSeo = window.sSeo || {};
 
 /**
+ * Insert a stored URI as text into trusted confirmation markup.
+ *
+ * @param {string} template Translated manager HTML with a :uri placeholder.
+ * @param {string} uri Stored redirect URI, never JavaScript or HTML source.
+ * @returns {string} Confirmation HTML with only the URI escaped.
+ * @since 1.4.0
+ */
+window.sSeo.redirectDeleteMessage = function redirectDeleteMessage(template, uri) {
+    const entities = {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'};
+    const escapedUri = String(uri ?? '').replace(/[&<>"']/g, character => entities[character]);
+
+    // A callback keeps dollar replacement tokens in the URI literal.
+    return template.replace(':uri', () => escapedUri);
+};
+
+/**
  * Auto-initialize lucide after load
  */
 window.addEventListener('DOMContentLoaded', () => {

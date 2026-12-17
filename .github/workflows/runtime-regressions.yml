@@ -1,6 +1,14 @@
 name: Runtime regressions
 on: [push, pull_request]
 jobs:
+  manager-js:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/js/*.test.cjs
   runtime:
     runs-on: ubuntu-latest
     strategy:
