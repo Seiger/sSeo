@@ -12,6 +12,13 @@
     "generate_sitemap" => 1,
     // Empty selects defined CMS base/storage directories; a nonempty list replaces them.
     "sitemap_allowed_directories" => [],
+    "sitemap_limits" => [
+        "max_depth" => 8,
+        "max_files" => 64,
+        "max_bytes" => 33554432,
+        "max_uncompressed_bytes" => 67108864,
+        "max_time_ms" => 2000,
+    ],
     "product_attribute_aliases" => [],
     // Only these exact snippet names may run from original SEO fallback templates.
     "template_snippet_allowlist" => [],

@@ -26,6 +26,8 @@ use Seiger\sSeo\Support\SeoRedirectAccess;
 use Seiger\sSeo\Support\TemplateSettings;
 use Seiger\sSeo\Support\ResourceSeoAccess;
 use Seiger\sSeo\Support\Sitemaper;
+use Seiger\sSeo\Support\SitemapReadException;
+use Seiger\sSeo\Support\SitemapLimitExceeded;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\HttpKernel\Exception\UnprocessableEntityHttpException;
 use View;
@@ -41,9 +43,12 @@ class sSeoController
     protected const SETTINGS_FILE = 'custom/config/seiger/settings/sSeo.php';
 
     /**
-     * Returns the view for the dashboard page.
+     * Prepare dashboard sitemap statistics without presenting incomplete counts.
      *
-     * @return mixed The view for the dashboard page.
+     * Budget/read failures leave the count unavailable with a fixed localized reason.
+     * Other site widgets continue to render; no source path or exception is reflected.
+     *
+     * @return mixed The dashboard view with complete counts or explicit error states.
      */
     public function dashboard()
     {
@@ -58,17 +63,19 @@ class sSeoController
                 $file = EVO_STORAGE_PATH . $domain->key . DIRECTORY_SEPARATOR . 'sitemap.xml';
                 $site = trim($domain->site_name) ? $domain->site_name . ' Sitemap' : __('sSeo::global.pages_in_sitemap');
                 $pages = 0;
+                $error = null;
                 $time = 0;
 
                 clearstatcache(false, $file);
                 if (file_exists($file)) {
                     $time = filemtime($file) ?? 0;
-                    $pages = Sitemaper::count($file) ?? 0;
+                    ['pages' => $pages, 'error' => $error] = $this->readSitemapCount($file);
                 }
 
                 $data['sitemaps'][] = [
                     'site' => $site,
                     'pages' => $pages,
+                    'error' => $error,
                     'time' => $time,
                 ];
             }
@@ -76,22 +83,44 @@ class sSeoController
             $file = EVO_BASE_PATH . 'sitemap.xml';
             $site = evo()->getConfig('site_name', __('sSeo::global.pages_in_sitemap')) . ' Sitemap';
             $pages = 0;
+            $error = null;
             $time = 0;
 
             clearstatcache(false, $file);
             if (file_exists($file)) {
                 $time = filemtime($file) ?? 0;
-                $pages = Sitemaper::count($file) ?? 0;
+                ['pages' => $pages, 'error' => $error] = $this->readSitemapCount($file);
             }
 
             $data['sitemaps'][] = [
                 'site' => $site,
                 'pages' => $pages,
+                'error' => $error,
                 'time' => $time,
             ];
         }
 
         return $this->view('dashboardTab', $data);
+    }
+
+    /**
+     * Return a complete sitemap count or an explicit manager-facing unavailable state.
+     *
+     * Limits and read/configuration failures must never appear as a partial number
+     * or crash the rest of the dashboard. Exception messages/paths are not reflected.
+     *
+     * @param string $file Existing local sitemap selected by the dashboard.
+     * @return array{pages: ?int, error: ?string} Count or fixed translation-key suffix.
+     * @since 1.4.0
+     */
+    protected function readSitemapCount(string $file): array
+    {
+        try {
+            return ['pages' => Sitemaper::count($file), 'error' => null];
+        } catch (SitemapReadException $exception) {
+            return ['pages' => null, 'error' => $exception instanceof SitemapLimitExceeded
+                ? 'sitemap_limit_reached' : 'sitemap_read_failed'];
+        }
     }
 
     /**

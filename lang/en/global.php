@@ -89,6 +89,8 @@
     'using_www' => 'Using WWW',
     'without_www' => 'Without WWW',
     'server' => 'Server',
+    'sitemap_limit_reached' => 'Sitemap reading limit reached.',
+    'sitemap_read_failed' => 'The sitemap count could not be completed.',
     'sitemap_settings' => 'Sitemap Settings',
     'warning' => 'Warning',
     'none' => 'none',

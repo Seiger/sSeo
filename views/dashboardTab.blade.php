@@ -30,8 +30,15 @@
                         <h2 class="s-widget-name">{{$sitemap['site'] ?? __('sSeo::global.pages_in_sitemap')}}</h2>
                     </div>
                     <div class="text-3xl font-semibold text-slate-800 mb-1 darkness:text-white">
-                        {{number_format(intval($sitemap['pages'] ?? 0), 0, '.', ' ')}}
+                        @if(!empty($sitemap['error']))
+                            —
+                        @else
+                            {{number_format(intval($sitemap['pages'] ?? 0), 0, '.', ' ')}}
+                        @endif
                     </div>
+                    @if(!empty($sitemap['error']))
+                        <span class="text-xs text-amber-700 darkness:text-amber-300">{{__('sSeo::global.' . $sitemap['error'])}}</span>
+                    @endif
                     <span class="text-xs text-slate-500 darkness:text-white/90">
                         @lang('sSeo::global.last_generated'):
                         <b>{{

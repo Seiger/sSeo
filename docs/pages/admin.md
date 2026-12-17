@@ -25,7 +25,30 @@ A nonempty list replaces the defaults. Each entry must be an existing absolute l
 
 Denied/missing roots return `0`, no URLs, or `unknown` respectively. Denied index children are skipped while allowed siblings continue. HTTP(S) child `loc` values are skipped even for your own domain; no URL-to-file mapping or remote opt-in is included. Integrations that previously passed URLs must migrate to authorized local paths. Standard local `.gz` files remain supported through decompression of an already-open local handle. Both XMLReader and the fallback apply the same source policy; DTD documents and external entity loading are excluded. XMLReader consumes an existing stream using the [PHP 8.4+ API](https://www.php.net/manual/en/xmlreader.fromstream.php).
 
-Directory policy is part of the count cache key, and root authorization precedes cache lookup. Counts remain cached until the normal CMS cache invalidation; a cached count does not rewalk children. `eachUrl()` always traverses its sources. The filesystem and allowed directories must be controlled by trusted operators: this policy does not isolate concurrent file replacement, hardlinks or mounted filesystems. Limits on recursion, total bytes, time and gzip expansion remain separate work. No database migration is needed.
+Directory policy and processing limits are part of the count cache key, and root authorization precedes cache lookup. Complete counts remain cached until the normal CMS cache invalidation; a cached count does not rewalk children. `eachUrl()` always traverses its sources. The filesystem and allowed directories must be controlled by trusted operators: this policy does not isolate concurrent file replacement, hardlinks or mounted filesystems. No database migration is needed.
+
+### Sitemap processing limits
+
+Every `count()`, `eachUrl()` and `detectType()` operation has one finite budget shared by the root, authorized children and all gzip members. Configure partial overrides in the same custom PHP config; omitted keys retain these defaults:
+
+```php
+'sitemap_limits' => [
+    'max_depth' => 8,
+    'max_files' => 64,
+    'max_bytes' => 33554432,              // 32 MiB of raw input
+    'max_uncompressed_bytes' => 67108864, // 64 MiB of XML, including plain files
+    'max_time_ms' => 2000,
+],
+```
+
+Root depth is zero; `max_depth => 0` permits only the root file. Each unique canonical authorized source consumes one file slot; cycles, aliases and denied references do not consume another. Both byte caps cover the entire traversal, including index files. All values must be native integers: depth may be zero, every other value must be positive. Numeric strings, unknown keys, nonarrays or invalid values raise a configuration error; zero never disables a limit.
+
+Plain and gzip input is read in small chunks. XMLReader and fallback receive the same completely staged, bounded XML stream; large staging streams spill to temporary storage after one MiB. Gzip inflation checks every member and rejects truncated members or trailing non-gzip data. Raw input may use one lookahead byte to detect overflow; an inflated chunk is checked before retention. These are limits on accepted input/XML data, not an exact PHP heap ceiling: native decompression, libxml and regex operations may use temporary memory. The [monotonic clock](https://www.php.net/manual/en/function.hrtime.php) supplies a cooperative deadline checked around I/O, decompression, parsing and generator work. It cannot interrupt one blocking filesystem/library/cache call, and a paused generator is checked when resumed.
+
+A limit raises `SitemapLimitExceeded` (its `limit` names the setting); incomplete reads or invalid configuration raise `SitemapReadException`. Both belong to `Seiger\sSeo\Support`, with the limit exception extending the read exception. No partial count reaches the runtime or persistent cache. Completed zero counts remain cacheable; the cache namespace and normalized limit identity prevent older/broader counts from bypassing changed limits. Integrations must handle these exceptions; if `eachUrl()` fails after yielding values, discard the partial set. `detectType()` also stages and budgets the whole root source before returning its type. The dashboard catches these errors and shows an unavailable count with a localized message, while other widgets continue to render.
+
+XMLReader parse errors become explicit read failures through scoped libxml error handling; PHP error reporting and PHPUnit diagnostics are not filtered. The fallback remains a simplified XML reader and rejects visibly incomplete supported elements; it is not a general XML validator. Source content freshness still depends on normal CMS cache invalidation, and gzip/source validation does not make every malformed-input case equivalent across parsers.
+
 
 ## Redirects
 

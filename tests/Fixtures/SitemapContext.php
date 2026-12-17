@@ -11,6 +11,10 @@ namespace Seiger\sSeo\Tests\Fixtures\Sitemap {
     final class Context
     {
         public static mixed $directories = [];
+        public static mixed $limits = [];
+        public static ?float $time = null;
+        public static float $tick = 0.0;
+        public static float $openTime = 0.0;
         public static array $opened = [];
         public static array $streams = [];
         public static bool $xmlReader = true;
@@ -35,6 +39,7 @@ namespace Seiger\sSeo\Tests\Fixtures\Sitemap {
         {
             Context::$opened[] = $path;
             $stream = parent::openLocal($path);
+            if (Context::$time !== null) { Context::$time += Context::$openTime; }
             if (is_resource($stream)) {
                 Context::$streams[] = $stream;
             }
@@ -48,6 +53,20 @@ namespace Seiger\sSeo\Tests\Fixtures\Sitemap {
          * @since 1.4.0
          */
         protected static function useXmlReader(): bool { return Context::$xmlReader; }
+
+        /**
+         * Advance an injected monotonic clock without sleeping or changing wall time.
+         *
+         * @return float Controlled test seconds, or the actual monotonic clock.
+         * @since 1.4.0
+         */
+        protected static function now(): float
+        {
+            if (Context::$time === null) { return parent::now(); }
+            $time = Context::$time;
+            Context::$time += Context::$tick;
+            return $time;
+        }
     }
 
     /**
@@ -91,6 +110,17 @@ namespace Seiger\sSeo\Tests\Fixtures\Sitemap {
     }
 }
 
+namespace Seiger\sSeo\Tests\Fixtures\SitemapDashboard {
+    /**
+     * Keep widget messages deterministic without loading a CMS translator/session.
+     *
+     * @param string $key Fixed controller-selected translation key.
+     * @return string Literal key for escaped view assertions.
+     * @since 1.4.0
+     */
+    function __(string $key): string { return $key; }
+}
+
 namespace Seiger\sSeo\Support {
     /**
      * Supply only the sitemap server policy without constructing a CMS application.
@@ -102,7 +132,10 @@ namespace Seiger\sSeo\Support {
      */
     function config(string $key, mixed $default = null): mixed
     {
-        return $key === 'seiger.settings.sSeo.sitemap_allowed_directories'
-            ? \Seiger\sSeo\Tests\Fixtures\Sitemap\Context::$directories : \config($key, $default);
+        return match ($key) {
+            'seiger.settings.sSeo.sitemap_allowed_directories' => \Seiger\sSeo\Tests\Fixtures\Sitemap\Context::$directories,
+            'seiger.settings.sSeo.sitemap_limits' => \Seiger\sSeo\Tests\Fixtures\Sitemap\Context::$limits,
+            default => \config($key, $default),
+        };
     }
 }

@@ -89,6 +89,8 @@
     'using_www' => 'З WWW',
     'without_www' => 'Без WWW',
     'server' => 'Сервер',
+    'sitemap_limit_reached' => 'Перевищено ліміт читання карти сайту.',
+    'sitemap_read_failed' => 'Не вдалося завершити підрахунок карти сайту.',
     'sitemap_settings' => 'Налаштування карти сайту',
     'warning' => 'Увага',
     'none' => 'немає',
