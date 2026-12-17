@@ -11,6 +11,22 @@ sidebar_position: 4
 - Quick links to other tabs
 ![Dashboard](/img/admin/dashboard.jpg)
 
+### Local sitemap reading
+
+The dashboard's sitemap count and the `Sitemaper::count()`, `eachUrl()` and `detectType()` APIs read **local files only**. Remote URLs, caller-supplied stream wrappers (`file://`, `php://`, `compress.zlib://`, etc.), UNC/network-share syntax, query/fragment components and control characters are rejected before content access. Page URLs inside a `urlset` are returned as data and are never fetched.
+
+The empty default `sitemap_allowed_directories` uses the defined CMS `EVO_BASE_PATH` and `EVO_STORAGE_PATH` directories, including descendants. To narrow this scope, configure dedicated existing directories in `core/custom/config/seiger/settings/sSeo.php`:
+
+```php
+'sitemap_allowed_directories' => ['/srv/example/sitemaps'],
+```
+
+A nonempty list replaces the defaults. Each entry must be an existing absolute local directory; malformed types or any invalid entry deny all sources rather than falling back. Without configured/default directories, reading is denied. Root sources must be absolute paths. Relative index `loc` values resolve against the containing index's directory; every child must resolve to a readable regular file inside the allowed canonical directories. Traversal and symlinks that escape those directories are rejected. Paths preserve case and percent sequences remain literal filenames, without URL decoding. Use native absolute paths on the host, including drive-absolute paths on Windows.
+
+Denied/missing roots return `0`, no URLs, or `unknown` respectively. Denied index children are skipped while allowed siblings continue. HTTP(S) child `loc` values are skipped even for your own domain; no URL-to-file mapping or remote opt-in is included. Integrations that previously passed URLs must migrate to authorized local paths. Standard local `.gz` files remain supported through decompression of an already-open local handle. Both XMLReader and the fallback apply the same source policy; DTD documents and external entity loading are excluded. XMLReader consumes an existing stream using the [PHP 8.4+ API](https://www.php.net/manual/en/xmlreader.fromstream.php).
+
+Directory policy is part of the count cache key, and root authorization precedes cache lookup. Counts remain cached until the normal CMS cache invalidation; a cached count does not rewalk children. `eachUrl()` always traverses its sources. The filesystem and allowed directories must be controlled by trusted operators: this policy does not isolate concurrent file replacement, hardlinks or mounted filesystems. Limits on recursion, total bytes, time and gzip expansion remain separate work. No database migration is needed.
+
 ## Redirects
 
 Listing, adding and deleting redirect rules requires a manager login, manager access, and the separate `sseo.manage_redirects` permission. Without it, the menu link is hidden and direct GET/POST/DELETE requests return HTTP 403 before record queries, writes or cache clearing. PRO, CMS `settings`, `sseo.manage_settings`, file/template permissions, resource-edit rights or an administrator role number do not replace this capability check. The existing `redirects_enabled` flag also controls menu visibility; the new permission does not enable frontend redirects.
