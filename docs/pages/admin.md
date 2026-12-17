@@ -127,6 +127,16 @@ Authorized requests retain the existing configuration fields, GTM/GA4 validation
 Toggle functions: WWW control, redirection, sitemap creation, GET name for pagination, list of $_GET parameters prohibited from indexing, elements on the page in the interface, etc.
 ![Configure](/img/admin/configure.jpg)
 
+### Saving the PHP configuration
+
+Configure and Analytics save to `core/custom/config/seiger/settings/sSeo.php`. Each save holds an exclusive lock on the persistent `sSeo.php.lock` sidecar, then reads the latest configuration, merges only the submitted editor fields and preserves unrelated server-owned keys. Do not remove the lock file while writers may be active. Other tools updating this file must use the same sidecar protocol; advisory locking does not serialize an external editor that ignores it. For simultaneous changes to the same key, the last serialized save wins; stale forms are not detected.
+
+The complete PHP literal is written to an exclusively created temporary file in the same directory. Short writes, flush, permission updates, file synchronization and close are checked before one rename replaces the live file. A failure before replacement keeps the previous configuration intact, reports an error and leaves the application cache unchanged. Filesystem diagnostics go to the server error log; manager notifications contain a fixed translated message. Malformed or non-array existing configurations fail instead of being replaced with defaults.
+
+The PHP process now needs permission to create the sidecar and temporary file and replace files in the configuration directory, in addition to reading/writing an existing config. Existing POSIX mode bits are preserved; a new config uses `0644` restricted by umask. Atomic replacement creates a new inode, so ownership, ACLs and other filesystem metadata require deployment review. Newly created directories retain the CMS `new_folder_permissions` policy. The sidecar is intentionally kept after requests; temporary files are removed after handled failures. A killed process may leave an unused staging file.
+
+This requires a filesystem with working advisory locks and atomic same-directory replacement. Network filesystems, native Windows sharing/ACL behavior and crash durability require host verification; file synchronization alone does not guarantee directory-entry durability across power loss. There is no delete/copy fallback when rename fails. Available OPcache APIs invalidate stale config opcodes before reading and around publication. An opcode invalidation error after a successful replacement is logged as a cache diagnostic; the already committed save still clears the CMS cache and reports success.
+
 ### URL canonicalization
 sSeo sends a 301 to the canonical URL (protocol, WWW, single slashes, friendly URL suffix) only for `GET` and `HEAD` requests. CMS path case is preserved by default. `POST`, `PUT`, `PATCH`, `DELETE` and other methods are never redirected, because a 301 turns them into a `GET` without a body.
 

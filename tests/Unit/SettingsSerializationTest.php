@@ -10,7 +10,7 @@ use Seiger\sSeo\Controllers\sSeoController;
 /**
  * Check that generated settings remain data when the PHP config is loaded.
  *
- * Exercises the controller serializer and reader with inert fixtures in temporary
+ * Exercises the controller serializer and PHP loader with inert fixtures in temporary
  * files, without bootstrapping Evolution CMS or changing an installed config.
  *
  * @since 1.4.0
@@ -88,13 +88,13 @@ class SettingsSerializationTest extends TestCase
     }
 
     /**
-     * Write and read only a temporary config using the production serializer.
+     * Write and require only a temporary config using the production serializer.
      *
-     * The reader's require sees benign literals only; the file is removed even
+     * PHP require sees benign literals only; the file is removed even
      * when serialization, writing, reading, or an assertion fails.
      *
      * @param array<string, mixed> $settings Values to serialize without CMS state.
-     * @return array<string, mixed> Settings returned by the controller reader.
+     * @return array<string, mixed> Settings returned by the PHP loader.
      * @since 1.4.0
      */
     private function roundTrip(array $settings): array
@@ -110,7 +110,7 @@ class SettingsSerializationTest extends TestCase
             $this->assertIsString($php);
             $this->assertSame(strlen($php), file_put_contents($path, $php));
 
-            $loaded = (new ReflectionMethod($controller, 'loadSettingsArray'))->invoke($controller, $path);
+            $loaded = require $path;
             $this->assertIsArray($loaded);
 
             return $loaded;

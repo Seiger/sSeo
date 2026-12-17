@@ -20,6 +20,8 @@ use Seiger\sMultisite\Models\sMultisite;
 use Seiger\sSeo\Facades\sSeo;
 use Seiger\sSeo\Models\sRedirect;
 use Seiger\sSeo\Support\AnalyticsIdParser;
+use Seiger\sSeo\Support\SettingsFileWriter;
+use Seiger\sSeo\Support\SettingsWriteException;
 use Seiger\sSeo\Support\SeoTemplateAccess;
 use Seiger\sSeo\Support\SeoSettingsAccess;
 use Seiger\sSeo\Support\SeoRedirectAccess;
@@ -745,23 +747,52 @@ class sSeoController
     }
 
     /**
-     * Persist sSeo settings into the config file (keeps existing keys).
+     * Publish a complete configuration after a serialized read/merge/write transaction.
      *
-     * @param array<string, mixed> $updates
-     * @return \Illuminate\Http\RedirectResponse
+     * The writer re-reads under its persistent sidecar lock, preserving unrelated
+     * concurrent and server-owned keys. Cache invalidation and success follow only
+     * a successful replacement; filesystem/read failures return a fixed error.
+     *
+     * @param array<string, mixed> $updates Authorized, mapped editor fields only.
+     * @return \Illuminate\Http\RedirectResponse Success or explicit save failure.
      */
     protected function saveSettings(array $updates)
     {
         $path = EVO_CORE_PATH . self::SETTINGS_FILE;
 
-        if (!$this->ensureSettingsDir($path) || !$this->canWriteSettingsFile($path)) {
-            return redirect()->back()->with('error', __('sSeo::global.not_writable', ['file' => $path]));
+        try {
+            $this->settingsWriter()->update($path, function (array $current) use ($updates): string {
+                return $this->dumpSettingsPhp($this->orderSettings(array_merge($current, $updates)));
+            }, octdec(evo()->getConfig('new_folder_permissions', '0777')));
+        } catch (SettingsWriteException $exception) {
+            error_log('sSeo settings save failed: ' . ($exception->getPrevious() ?? $exception)->getMessage());
+            return redirect()->back()->with('error', __('sSeo::global.settings_save_failed'));
         }
 
-        $current = $this->loadSettingsArray($path);
+        evo()->clearCache('full');
+        return redirect()->back()->with('success', __('sSeo::global.success_updated'));
+    }
 
-        $settings = array_merge($current, $updates);
+    /**
+     * Supply the local atomic writer without coupling manager transport to filesystem I/O.
+     *
+     * @return SettingsFileWriter Transaction implementation used by both editors.
+     * @since 1.4.0
+     */
+    protected function settingsWriter(): SettingsFileWriter
+    {
+        return new SettingsFileWriter();
+    }
 
+    /**
+     * Retain the established config ordering, including unknown server-owned keys.
+     *
+     * @param array<string, mixed> $settings Merged settings read under the writer lock.
+     * @return array<string, mixed> Preferred editor keys followed by sorted custom keys.
+     * @since 1.4.0
+     */
+    protected function orderSettings(array $settings): array
+    {
         $preferred = [
             'meta_tags_mode',
             'manage_www',
@@ -790,37 +821,7 @@ class sSeoController
             }
         }
 
-        file_put_contents($path, $this->dumpSettingsPhp($ordered));
-
-        evo()->clearCache('full');
-        return redirect()->back()->with('success', __('sSeo::global.success_updated'));
-    }
-
-    protected function ensureSettingsDir(string $path): bool
-    {
-        $dir = dirname($path);
-        if (is_dir($dir)) {
-            return true;
-        }
-        return @mkdir($dir, octdec(evo()->getConfig('new_folder_permissions', '0777')), true) || is_dir($dir);
-    }
-
-    protected function canWriteSettingsFile(string $path): bool
-    {
-        if (is_file($path)) {
-            return is_writable($path);
-        }
-
-        return is_writable(dirname($path));
-    }
-
-    protected function loadSettingsArray(string $path): array
-    {
-        if (is_file($path)) {
-            $arr = require $path;
-            return is_array($arr) ? $arr : [];
-        }
-        return [];
+        return $ordered;
     }
 
     /**

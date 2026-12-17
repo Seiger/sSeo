@@ -10,6 +10,7 @@ namespace Seiger\sSeo\Tests\Fixtures\TemplateTransport {
     {
         public static array $settings = [];
         public static array $flash = [];
+        public static array $diagnostics = [];
     }
 
     /**
@@ -73,4 +74,17 @@ namespace Seiger\sSeo\Controllers {
      * @since 1.4.0
      */
     function redirect(): Redirect { return new Redirect(); }
+
+    /**
+     * Record settings transaction diagnostics without writing to a shared server log.
+     *
+     * @param string $message Internal filesystem failure detail.
+     * @return bool The diagnostic was captured by the isolated fixture.
+     * @since 1.4.0
+     */
+    function error_log(string $message): bool
+    {
+        Context::$diagnostics[] = $message;
+        return true;
+    }
 }

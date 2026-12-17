@@ -9,6 +9,7 @@ use PHPUnit\Framework\Attributes\PreserveGlobalState;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\TestCase;
 use Seiger\sSeo\Controllers\sSeoController;
+use Seiger\sSeo\Support\SettingsFileWriter;
 use Seiger\sSeo\Tests\Fixtures\ResourceSeo\Context;
 use Seiger\sSeo\Tests\Fixtures\TemplateTransport\Context as Transport;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
@@ -36,9 +37,10 @@ class SettingsControllerAccessTest extends TestCase
      */
     protected function setUp(): void
     {
-        $this->previous = [Context::$core, Context::$request, Transport::$settings, Transport::$flash];
+        $this->previous = [Context::$core, Context::$request, Transport::$settings, Transport::$flash, Transport::$diagnostics];
         Transport::$settings = [];
         Transport::$flash = [];
+        Transport::$diagnostics = [];
     }
 
     /**
@@ -48,7 +50,7 @@ class SettingsControllerAccessTest extends TestCase
      */
     protected function tearDown(): void
     {
-        [Context::$core, Context::$request, Transport::$settings, Transport::$flash] = $this->previous;
+        [Context::$core, Context::$request, Transport::$settings, Transport::$flash, Transport::$diagnostics] = $this->previous;
     }
 
     /**
@@ -142,7 +144,7 @@ class SettingsControllerAccessTest extends TestCase
     }
 
     /**
-     * Authorized POSTs reach the unchanged config writer and preserve server-only policy keys.
+     * Authorized POSTs reach the atomic config writer and preserve server-only policy keys.
      *
      * EVO_CORE_PATH is isolated in a child process and points exclusively to a new
      * temporary directory. Cache invalidation is recorded only after the real file
@@ -194,6 +196,7 @@ class SettingsControllerAccessTest extends TestCase
             self::assertSame(['success' => 'sSeo::global.success_updated'], Transport::$flash);
         } finally {
             if (is_file($path)) { unlink($path); }
+            if (is_file($path . '.lock')) { unlink($path . '.lock'); }
             foreach (array_reverse($directories) as $directory) {
                 if (is_dir($root . '/' . $directory)) { rmdir($root . '/' . $directory); }
             }
@@ -223,6 +226,67 @@ class SettingsControllerAccessTest extends TestCase
                 'gtm_container_id' => 'GTM-ABC123, GTM-ABC123', 'ga4_measurement_id' => 'G-ABC123',
             ], ['gtm_container_id' => 'GTM-ABC123', 'ga4_measurement_id' => 'G-ABC123']],
         ];
+    }
+
+    /**
+     * Both editor endpoints report an actual failed replacement without clearing cache.
+     *
+     * The real writer reads and stages a disposable config; only rename is forced
+     * to fail. Existing data and server-only keys must remain byte-for-byte intact.
+     *
+     * @param string $method Authorized public endpoint.
+     * @param array $payload Valid mapped editor input.
+     * @param array $expectedUpdates Existing provider data, unused for this failure case.
+     * @since 1.4.0
+     */
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
+    #[DataProvider('allowedWrites')]
+    public function testFailedReplacementReportsErrorWithoutCacheClear(string $method, array $payload, array $expectedUpdates): void
+    {
+        self::assertFalse(defined('EVO_CORE_PATH'));
+        $root = sys_get_temp_dir() . '/sseo-failed-save-' . bin2hex(random_bytes(12));
+        $directory = $root . '/custom/config/seiger/settings';
+        mkdir($directory, 0700, true);
+        $path = $directory . '/sSeo.php';
+        $original = '<?php return ["server_only" => "keep"];';
+        file_put_contents($path, $original);
+        define('EVO_CORE_PATH', $root . '/');
+        try {
+            $core = $this->core(true, 42, ['access_permissions', 'sseo.manage_settings']);
+            $core->method('getConfig')->willReturnCallback(static fn($key, $default = null) =>
+                $key === 'check_sMultisite' ? false : $default
+            );
+            $core->expects(self::never())->method('clearCache');
+            Context::$core = $core;
+            Context::$request = Request::create('/sseo/configure', 'POST', $payload);
+            $controller = $this->getMockBuilder(sSeoController::class)->onlyMethods(['settingsWriter'])->getMock();
+            $controller->method('settingsWriter')->willReturn(new class extends SettingsFileWriter {
+                /**
+                 * Refuse only publication, leaving the real read, render and stage path intact.
+                 *
+                 * @param string $function Native filesystem operation.
+                 * @param mixed ...$arguments Native arguments.
+                 * @return mixed False for rename, actual native result otherwise.
+                 * @since 1.4.0
+                 */
+                protected function io(string $function, mixed ...$arguments): mixed
+                {
+                    return $function === 'rename' ? false : parent::io($function, ...$arguments);
+                }
+            });
+            $controller->{$method}();
+            self::assertSame(['error' => 'sSeo::global.settings_save_failed'], Transport::$flash);
+            self::assertSame(['sSeo settings save failed: Cannot replace settings.'], Transport::$diagnostics);
+            self::assertSame($original, file_get_contents($path));
+            self::assertSame([], glob($directory . '/.sSeo.php.*.tmp'));
+        } finally {
+            unlink($path);
+            if (is_file($path . '.lock')) { unlink($path . '.lock'); }
+            foreach (['custom/config/seiger/settings', 'custom/config/seiger', 'custom/config', 'custom', ''] as $part) {
+                rmdir($root . ($part === '' ? '' : '/' . $part));
+            }
+        }
     }
 
     /**
