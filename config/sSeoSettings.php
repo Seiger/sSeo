@@ -11,6 +11,8 @@
     "redirect_trusted_origins" => [],
     "generate_sitemap" => 1,
     "product_attribute_aliases" => [],
+    // Only these exact snippet names may run from original SEO fallback templates.
+    "template_snippet_allowlist" => [],
     "gtm_container_id" => "",
     "ga4_measurement_id" => "",
 ];

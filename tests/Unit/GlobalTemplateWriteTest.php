@@ -122,6 +122,8 @@ class GlobalTemplateWriteTest extends TestCase
         return [
             'feature switch' => [['sseo_pro' => '0']],
             'unknown sseo key' => [['sseo_unknown' => 'created']],
+            'snippet policy' => [['template_snippet_allowlist' => ['Allowed']]],
+            'mixed snippet policy' => [['sseo_meta_title_document_base' => 'changed', 'template_snippet_allowlist' => ['Allowed']]],
             'unknown locale' => [['sseo_meta_title_document_zz' => 'changed']],
             'disabled product' => [['sseo_meta_title_product_base' => 'changed']],
             'unknown type' => [['sseo_meta_title_article_base' => 'changed']],

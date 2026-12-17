@@ -7,7 +7,7 @@
  * Focuses on the most common tag types and a minimal filter system to keep performance high.
  *
  * Supported tags:
- *  - [[Snippet? &a=`1` &b=`x`]]
+ *  - [[Snippet? &a=`1` &b=`x`]] / [[!Snippet]] (explicit allowlist required)
  *  - {{chunkName}}
  *  - [+placeholder+]   (with simple output filters)
  *  - [*field_or_tv*]   (with simple output filters)
@@ -27,7 +27,8 @@
  *
  * Notes:
  *  - Designed for fast meta/inline parsing where full EVO parser is overkill.
- *  - Keep $maxPasses small unless you rely on heavily nested tags.
+ *  - Only tags in the original source are interpreted; resolver/filter output is literal.
+ *  - Snippets require an explicit per-render name allowlist; the default denies all.
  *
  * @package Seiger\sSeo\Support
  */
@@ -71,7 +72,7 @@ final class FastTagParser
     private static array $filters = [];
 
     /** Precompiled (constant) regex patterns kept minimal for speed. */
-    private const RE_SNIPPET     = '/\[\[([A-Za-z_][\w\-]*)\s*(?:\?([^\]]*))?\]\]/u';
+    private const RE_SNIPPET     = '/\[\[!?([A-Za-z_][\w\-]*)\s*(?:\?((?:`[^`]*`|[^\]`])*))?\]\]/u';
     private const RE_CHUNK       = '/\{\{([A-Za-z_][\w\-]*)\}\}/u';
     private const RE_PLACEHOLDER = '/\[\+(.+?)\+\]((?::[A-Za-z_]\w*(?:=`[^`]*`)?)+)?/u';
     private const RE_FIELD       = '/\[\*(.+?)\*\]((?::[A-Za-z_]\w*(?:=`[^`]*`)?)+)?/u';
@@ -96,7 +97,7 @@ final class FastTagParser
     }
 
     /**
-     * Register or override an output filter.
+     * Register or override an output filter and invalidate cached render results.
      *
      * @param string   $name Filter name used in templates.
      * @param callable $fn   Signature: fn(string $value, ?string $param): string
@@ -105,10 +106,14 @@ final class FastTagParser
     public static function registerFilter(string $name, callable $fn): void
     {
         self::$filters[$name] = $fn;
+        self::clearCache();
     }
 
     /**
-     * Configure resolvers/invokers. Any null argument leaves the current resolver unchanged.
+     * Configure resolvers/invokers and discard results from earlier resolver bindings.
+     *
+     * Any null argument leaves the current resolver unchanged. Cached output cannot
+     * survive a change to a callback that may have different permissions or data.
      *
      * @param callable|null $variableResolver fn(string $name, array $ctx): ?string
      * @param callable|null $fieldResolver    fn(string $name, array $ctx): ?string
@@ -124,111 +129,126 @@ final class FastTagParser
         ?callable $snippetInvoker,
         ?callable $linkResolver
     ): void {
-        if ($variableResolver) self::$variableResolver = $variableResolver;
-        if ($fieldResolver)    self::$fieldResolver    = $fieldResolver;
-        if ($chunkResolver)    self::$chunkResolver    = $chunkResolver;
-        if ($snippetInvoker)   self::$snippetInvoker   = $snippetInvoker;
-        if ($linkResolver)     self::$linkResolver     = $linkResolver;
+        $changed = false;
+        foreach (compact('variableResolver', 'fieldResolver', 'chunkResolver', 'snippetInvoker', 'linkResolver') as $property => $resolver) {
+            if ($resolver !== null && self::$$property !== $resolver) {
+                self::$$property = $resolver;
+                $changed = true;
+            }
+        }
+        if ($changed) {
+            self::clearCache();
+        }
     }
 
     /**
-     * Parse a source string with the given context and return the rendered output.
-     * Uses static in-memory FIFO caches keyed by a SHA-1 of (namespace|source|ctxHash).
+     * Render only tokens present in the original template, never substituted data.
      *
-     * @param string $source    Raw template source containing tags.
-     * @param array  $ctx       Context: document fields, config, placeholders, etc.
-     * @param int    $maxPasses Safety limit for nested tags resolution (default: 8).
-     * @return string Rendered output.
+     * A single combined scan prevents later tag stages or passes from interpreting
+     * field/chunk/config/filter/snippet/link output or tag fragments joined by it.
+     * Denied snippet tags render empty without invoking or reading snippet caches.
+     * The allowlist is part of the whole-source cache identity on every call.
+     *
+     * @param string $source Original trusted template source.
+     * @param array $ctx Document fields/configuration supplied to resolvers.
+     * @param int $maxPasses Legacy argument retained for callers; rendering is always one pass.
+     * @param mixed $allowedSnippets Explicit list of exact, case-sensitive snippet names; malformed lists deny all.
+     * @return string Rendered text with all substituted values treated literally.
      */
-    public static function parse(string $source, array $ctx = [], int $maxPasses = 8): string
+    public static function parse(string $source, array $ctx = [], int $maxPasses = 8, mixed $allowedSnippets = []): string
     {
         self::ensureDefaultFilters();
-
-        $key = self::cacheKey($source, $ctx);
-
-        // L1 FIFO: whole-source
+        $allowed = self::snippetAllowlist($allowedSnippets);
+        $key = self::cacheKey($source, $ctx, array_keys($allowed));
         if (self::$cacheEnabled && isset(self::$sourceCache[$key])) {
             self::$stats['hits']++;
             return self::$sourceCache[$key];
         }
-
         self::$stats['miss']++;
 
-        $out = $source;
-        $pass = 0;
-
-        // Iterative minimal passes to resolve nesting without building heavy ASTs.
-        do {
-            $prev = $out;
-
-            // 1) [[Snippet? &a=`1` &b=`x`]]
-            $out = preg_replace_callback(self::RE_SNIPPET, static function (array $m) use ($ctx): string {
-                $name     = $m[1];
-                $paramStr = $m[2] ?? '';
-                $params   = self::parseSnippetParams($paramStr);
-
-                $invoker = self::$snippetInvoker ?? static fn(string $n, array $p, array $c): string => '';
-                $ck      = self::snippetCacheKey($name, $params, $ctx);
-
-                if (self::$cacheEnabled && isset(self::$snippetCache[$ck])) {
-                    return self::$snippetCache[$ck];
-                }
-
-                $res = (string) $invoker($name, $params, $ctx);
-
-                self::putSnippetCache($ck, $res);
-                return $res;
-            }, $out) ?? $out;
-
-            // 2) {{chunkName}}
-            $out = preg_replace_callback(self::RE_CHUNK, static function (array $m) use ($ctx): string {
-                $name     = $m[1];
-                $resolver = self::$chunkResolver ?? static fn(string $n, array $c): ?string => null;
-                return (string) ($resolver($name, $ctx) ?? '');
-            }, $out) ?? $out;
-
-            // 3) [+placeholder+] with filters
-            $out = preg_replace_callback(self::RE_PLACEHOLDER, static function (array $m) use ($ctx): string {
-                $name       = $m[1];
-                $filterSpec = $m[2] ?? '';
-
-                $resolver = self::$variableResolver ?? static fn(string $n, array $c): ?string => ($c[$n] ?? null);
-                $val      = (string) ($resolver($name, $ctx) ?? '');
-
-                return self::applyFilters($val, $filterSpec);
-            }, $out) ?? $out;
-
-            // 4) [*field_or_tv*] with filters
-            $out = preg_replace_callback(self::RE_FIELD, static function (array $m) use ($ctx): string {
-                $name       = $m[1];
-                $filterSpec = $m[2] ?? '';
-
-                $resolver = self::$fieldResolver ?? static fn(string $n, array $c): ?string => ($c[$n] ?? null);
-                $val      = (string) ($resolver($name, $ctx) ?? '');
-
-                return self::applyFilters($val, $filterSpec);
-            }, $out) ?? $out;
-
-            // 5) [(config_key)]
-            $out = preg_replace_callback(self::RE_CONFIG, static function (array $m) use ($ctx): string {
-                $k        = $m[1];
-                $resolver = self::$variableResolver ?? static fn(string $n, array $c): ?string => ($c[$n] ?? null);
-                return (string) ($resolver($k, $ctx) ?? '');
-            }, $out) ?? $out;
-
-            // 6) [~123~]
-            $out = preg_replace_callback(self::RE_LINK, static function (array $m) use ($ctx): string {
-                $ref      = trim($m[1]);
-                $resolver = self::$linkResolver ?? static fn(string $r, array $c): string => '#'.$r;
-                return (string) $resolver($ref, $ctx);
-            }, $out) ?? $out;
-
-            if ($out === $prev) break;
-            $pass++;
-        } while ($pass < $maxPasses);
-
+        $patterns = [self::RE_SNIPPET, self::RE_CHUNK, self::RE_PLACEHOLDER, self::RE_FIELD, self::RE_CONFIG, self::RE_LINK];
+        $pattern = '/' . implode('|', array_map(static fn(string $re): string => '(?:' . substr($re, 1, -2) . ')', $patterns)) . '/u';
+        $out = preg_replace_callback($pattern, static fn(array $match): string => self::renderTag($match[0], $ctx, $allowed), $source) ?? $source;
         self::putSourceCache($key, $out);
         return $out;
+    }
+
+    /**
+     * Validate the entire server-configured snippet list without wildcard/coercion.
+     *
+     * Invalid members fail closed instead of partially enabling a mistaken policy.
+     * Sorting makes equivalent policies share a cache key; no request values enter it.
+     *
+     * @param mixed $names Raw configured allowlist.
+     * @return array<string, true> Allowed exact names, or an empty deny-all set.
+     * @since 1.4.0
+     */
+    private static function snippetAllowlist(mixed $names): array
+    {
+        if (!is_array($names) || !array_is_list($names)) {
+            return [];
+        }
+        $allowed = [];
+        foreach ($names as $name) {
+            if (!is_string($name) || preg_match('/\A[A-Za-z_][\w\-]*\z/u', $name) !== 1) {
+                return [];
+            }
+            $allowed[$name] = true;
+        }
+        ksort($allowed);
+        return $allowed;
+    }
+
+    /**
+     * Resolve one original source token without parsing anything returned by a callback.
+     *
+     * Snippet authorization precedes cache lookup. Parameters stay literal as well:
+     * the approved snippet owns its input contract and any side effects it performs.
+     *
+     * @param string $tag Complete token from the original template scan.
+     * @param array $ctx Current document/configuration context.
+     * @param array<string, true> $allowed Validated snippet names.
+     * @return string Literal replacement text.
+     * @since 1.4.0
+     */
+    private static function renderTag(string $tag, array $ctx, array $allowed): string
+    {
+        if (preg_match(self::RE_SNIPPET, $tag, $m) && $m[0] === $tag) {
+            $name = $m[1];
+            if (!isset($allowed[$name])) {
+                return '';
+            }
+            $params = self::parseSnippetParams($m[2] ?? '');
+            $ck = self::snippetCacheKey($name, $params, $ctx);
+            if (self::$cacheEnabled && isset(self::$snippetCache[$ck])) {
+                return self::$snippetCache[$ck];
+            }
+            $invoker = self::$snippetInvoker ?? static fn(string $n, array $p, array $c): string => '';
+            $result = (string)$invoker($name, $params, $ctx);
+            self::putSnippetCache($ck, $result);
+            return $result;
+        }
+        if (preg_match(self::RE_CHUNK, $tag, $m) && $m[0] === $tag) {
+            $resolver = self::$chunkResolver ?? static fn(string $n, array $c): ?string => null;
+            return (string)($resolver($m[1], $ctx) ?? '');
+        }
+        if (preg_match(self::RE_PLACEHOLDER, $tag, $m) && $m[0] === $tag) {
+            $resolver = self::$variableResolver ?? static fn(string $n, array $c): ?string => ($c[$n] ?? null);
+            return self::applyFilters((string)($resolver($m[1], $ctx) ?? ''), $m[2] ?? '');
+        }
+        if (preg_match(self::RE_FIELD, $tag, $m) && $m[0] === $tag) {
+            $resolver = self::$fieldResolver ?? static fn(string $n, array $c): ?string => ($c[$n] ?? null);
+            return self::applyFilters((string)($resolver($m[1], $ctx) ?? ''), $m[2] ?? '');
+        }
+        if (preg_match(self::RE_CONFIG, $tag, $m) && $m[0] === $tag) {
+            $resolver = self::$variableResolver ?? static fn(string $n, array $c): ?string => ($c[$n] ?? null);
+            return (string)($resolver($m[1], $ctx) ?? '');
+        }
+        if (preg_match(self::RE_LINK, $tag, $m) && $m[0] === $tag) {
+            $resolver = self::$linkResolver ?? static fn(string $r, array $c): string => '#' . $r;
+            return (string)$resolver(trim($m[1]), $ctx);
+        }
+        return $tag;
     }
 
     /**
@@ -359,11 +379,12 @@ final class FastTagParser
      *
      * @param string $source
      * @param array  $ctx
+     * @param list<string> $allowedSnippets Normalized per-render policy, included to prevent stale grants.
      * @return string
      */
-    private static function cacheKey(string $source, array $ctx): string
+    private static function cacheKey(string $source, array $ctx, array $allowedSnippets): string
     {
-        return sha1(self::$nsVersion . '|' . $source . '|' . self::ctxHash($ctx));
+        return sha1(self::$nsVersion . '|' . $source . '|' . self::ctxHash($ctx) . '|' . json_encode($allowedSnippets));
     }
 
     /**

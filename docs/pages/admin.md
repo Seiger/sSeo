@@ -31,7 +31,21 @@ Run the package migrations after updating. Migration `2026_12_17_000001_add_sseo
 
 The writable keys are exactly `sseo_meta_{title|description|keywords}_{document|prodcat|product}_{language}` for the enabled types and configured languages. Without sLang, only `base` is accepted; with sLang, only its configured identifiers are accepted. Locale identifiers use ASCII letters/digits, hyphens or underscores, start with a letter and are limited to 19 characters by the CMS setting-name schema. Articles/custom resource types are outside this editor's current allowlist.
 
-Partial updates and empty strings are supported. Unknown keys/languages/types, nonstring values, invalid UTF-8 or an empty update reject the entire POST with HTTP 422 before any setting is written. SQL updates run in one transaction; configuration/cache changes follow a successful commit. Existing template syntax is preserved; the allowlist does not change snippet execution policy.
+Partial updates and empty strings are supported. Unknown keys/languages/types, nonstring values, invalid UTF-8 or an empty update reject the entire POST with HTTP 422 before any setting is written. SQL updates run in one transaction; configuration/cache changes follow a successful commit.
+
+### Snippets and substituted values
+
+Snippets in global fallback templates are **disabled by default**. To approve specific snippets, set an explicit list in `core/custom/config/seiger/settings/sSeo.php`:
+
+```php
+'template_snippet_allowlist' => ['SeoTitle'],
+```
+
+Only those exact, case-sensitive names may run from the original template, for example ``[[SeoTitle? &mode=`short`]]``. The `[[!SeoTitle]]` form follows the same policy and parser cache behavior. A missing/empty list denies all snippets; non-list values or any invalid member also deny all. Wildcards, comma-separated strings, whitespace around names and automatic permission-based grants are not supported. Names follow the parser's snippet syntax: an ASCII letter or underscore first, then word characters or hyphens. Denied snippet tags produce empty text. `sseo.manage_templates` permits editing templates but does not approve snippets. The snippet allowlist is a server configuration option, outside the template POST allowlist; existing config saves preserve it.
+
+Only tags written in the **original template** are interpreted. Document fields, configuration values, chunks, links, filter output and snippet results are inserted as literal text, even if they contain tags or join into a tag. Snippet parameters remain literal too. Ordinary placeholders and output filters still work when written directly in the template. Put placeholders directly in the template when migrating older nested templates; increasing the legacy parser pass argument does not enable recursive parsing.
+
+This changes existing templates that rely on snippets or recursively expanded chunk/field values. Review those templates before updating and approve only reviewed snippets. An approved snippet still runs PHP and may have side effects or interpret its own parameters; this allowlist does not sandbox its implementation. Actual resource meta values continue to bypass fallback-template parsing, and metadata output escaping remains separate.
 
 Use placeholders like `[*pagetitle*]`, `[*longtitle*]`, `[(site_name)]`.
 ![Templates](/img/admin/templates.png)

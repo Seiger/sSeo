@@ -770,38 +770,30 @@ class sSeo
     }
 
     /**
-     * Parse document source using FastTagParser.
+     * Render a global fallback template with literal document/config substitutions.
      *
-     * This method provides a lightweight alternative to evo()->parseDocumentSource().
-     * It builds a context array from the current document and global configuration,
-     * wires FastTagParser resolvers to EvoCMS internals (snippets, chunks, links, placeholders),
-     * and executes the parser with static caching for improved performance.
+     * Only the original source contains active tags. Snippets are disabled unless
+     * their exact names appear in the server-side template_snippet_allowlist; PRO
+     * or manager permissions do not implicitly grant execution. Approved snippets
+     * retain their own parameter/side-effect contract. No returned text is reparsed.
      *
-     * Key points:
-     * - Context is built once per call (documentObject + config).
-     * - Resolvers are initialized only once per request (static flag).
-     * - Uses FastTagParser::parse() with a limited number of passes (default: 6).
-     * - Designed specifically for rendering meta tags faster than the core parser.
-     *
-     * @param string $source Raw document source containing EVO-like tags.
-     * @return string Parsed output string with all tags resolved.
+     * @param string $source Stored fallback template selected by resource type/language.
+     * @return string Rendered metadata before output-context escaping.
      */
     private function parseSource(string $source): string
     {
         $ctx = array_merge(evo()->allConfig(), $this->document);
 
-        static $wired = false;
-        if (!$wired) {
-            FastTagParser::setResolvers(
-                fn(string $name, array $ctx): ?string => $ctx[$name] ?? null,                  // [+x+] / [(x)]
-                fn(string $name, array $ctx): ?string => $ctx[$name] ?? null,                  // [*x*]
-                fn(string $name, array $ctx): ?string => evo()->getChunk($name) ?? null,       // {{chunk}}
-                fn(string $name, array $params, array $ctx): string => (string)(evo()->runSnippet($name, $params) ?? ''), // [[Snippet]]
-                fn(string $ref, array $ctx): string => (string)(\EvolutionCMS\Facades\UrlProcessor::makeUrl($ref) ?? '#'.$ref) // [~id~]
-            );
-            $wired = true;
-        }
+        static $resolvers = null;
+        $resolvers ??= [
+            static fn(string $name, array $ctx): mixed => $ctx[$name] ?? null,
+            static fn(string $name, array $ctx): mixed => $ctx[$name] ?? null,
+            static fn(string $name, array $ctx): ?string => evo()->getChunk($name) ?? null,
+            static fn(string $name, array $params, array $ctx): string => (string)(evo()->runSnippet($name, $params) ?? ''),
+            static fn(string $ref, array $ctx): string => (string)(\EvolutionCMS\Facades\UrlProcessor::makeUrl($ref) ?? '#' . $ref),
+        ];
+        FastTagParser::setResolvers(...$resolvers);
 
-        return FastTagParser::parse($source, $ctx, 6);
+        return FastTagParser::parse($source, $ctx, 1, config('seiger.settings.sSeo.template_snippet_allowlist', []));
     }
 }
