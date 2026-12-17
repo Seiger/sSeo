@@ -28,12 +28,12 @@ class SettingsFileWriter
      *
      * @param string $path Local configuration in a writable or creatable directory.
      * @param callable(array): string $render Merge submitted fields and serialize the full config.
-     * @param int $directoryPermissions Host policy for new directories; umask applies.
+     * @param mixed $directoryPermissions Raw CMS mode or native bits; invalid values use 0755.
      * @return void Only after a complete replacement has succeeded.
      * @throws SettingsWriteException On read, render, locking or filesystem failure.
      * @since 1.4.0
      */
-    public function update(string $path, callable $render, int $directoryPermissions = 0755): void
+    public function update(string $path, callable $render, mixed $directoryPermissions = null): void
     {
         $lock = null;
         $temporary = null;
@@ -42,18 +42,7 @@ class SettingsFileWriter
             if (str_contains($path, '://')) {
                 throw new RuntimeException('Settings must use a local path.');
             }
-            if (!is_dir(dirname($path))) {
-                try {
-                    if (!$this->io('mkdir', dirname($path), $directoryPermissions, true)) {
-                        throw new RuntimeException('Cannot create settings directory.');
-                    }
-                } catch (ErrorException $exception) {
-                    // A cooperating writer may have created the directory meanwhile.
-                    if (!is_dir(dirname($path))) {
-                        throw $exception;
-                    }
-                }
-            }
+            $this->directoryPolicy()->ensure(dirname($path), $directoryPermissions);
             $directory = realpath(dirname($path));
             if ($directory === false || !is_writable($directory)) {
                 throw new RuntimeException('Invalid settings directory.');
@@ -140,6 +129,17 @@ class SettingsFileWriter
                 }
             }
         }
+    }
+
+    /**
+     * Use the same directory creation policy as robots, llms and multisite sitemap.
+     *
+     * @return DirectoryPolicy Validates mode, respects umask and checks mkdir failures.
+     * @since 1.4.0
+     */
+    protected function directoryPolicy(): DirectoryPolicy
+    {
+        return new DirectoryPolicy();
     }
 
     /**

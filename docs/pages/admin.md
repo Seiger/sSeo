@@ -116,6 +116,16 @@ The editors use the root files for a single site and site-key files for sMultisi
 
 ![Robots](/img/admin/robots.jpg)
 
+### Directory creation policy
+
+The PHP configuration writer, multisite robots/llms editors and multisite sitemap generator share one directory policy. A missing or invalid CMS `new_folder_permissions` value uses **`0755`**. Valid strings contain three octal digits with an optional leading zero, such as `'750'` or `'0750'`. Native integers are already permission bitmasks: PHP `0750` is decimal `488`, while integer `750` is invalid. Booleans, floats, arrays/objects, whitespace, partial numeric strings, non-octal digits and special permission bits use the fallback. An explicit valid `'0777'` remains supported.
+
+The validated mode is passed to recursive `mkdir`; the process umask stays effective on newly created parents and the leaf. There is no subsequent directory `chmod`, temporary umask change or modification of existing directories. For example, `'0777'` with umask `0027` produces ordinary mode bits `0750` on POSIX. A restrictive mode such as `'0000'` is valid but can prevent later traversal/writes; the policy does not grant permissions to repair it. Directory existence is checked again after creation, including when another writer created it concurrently.
+
+A creation failure aborts the affected file write and records native diagnostics in the server log. Robots/llms return a fixed translated error; earlier sites may already have been saved, so this is not a transaction across sites. Multisite sitemap generation throws `Seiger\sSeo\Support\DirectoryCreationException` before writing the sitemap; integrations invoking the generator must handle that failure. Configuration saves retain their checked transaction error and leave the config/cache unchanged on a directory failure. Existing-directory writability and robots/llms/sitemap content-write failures remain separate concerns.
+
+Mode bits describe POSIX behavior; PHP ignores the `mkdir` mode on Windows. Native Windows ACLs, ownership/default ACLs and network filesystems require deployment verification. This is not a path/ownership sandbox; existing broad permissions and multisite keys are not repaired or validated. No database migration is required. See the [PHP mkdir contract](https://www.php.net/manual/en/function.mkdir.php).
+
 ## Configure
 
 Opening and saving **Configure** or **Analytics** requires a manager login, manager access, and the separate `sseo.manage_settings` permission. Without it, both menu links are hidden and direct GET/POST requests return HTTP 403 before reading editor data, writing the PHP configuration or clearing caches. The permission applies across all sites and does not require PRO. CMS `settings`, file/template permissions, resource-edit rights or an administrator role number do not replace this capability check.

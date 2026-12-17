@@ -20,6 +20,8 @@ use Seiger\sMultisite\Models\sMultisite;
 use Seiger\sSeo\Facades\sSeo;
 use Seiger\sSeo\Models\sRedirect;
 use Seiger\sSeo\Support\AnalyticsIdParser;
+use Seiger\sSeo\Support\DirectoryPolicy;
+use Seiger\sSeo\Support\DirectoryCreationException;
 use Seiger\sSeo\Support\SettingsFileWriter;
 use Seiger\sSeo\Support\SettingsWriteException;
 use Seiger\sSeo\Support\SeoTemplateAccess;
@@ -421,13 +423,12 @@ class sSeoController
     }
 
     /**
-     * Update the content of the robots.txt file.
+     * Save root or multisite robots content after establishing the required directory.
      *
-     * This method handles the update of the robots.txt file by taking the
-     * content passed from the request, validating that it is not empty,
-     * and then writing it to the `robots.txt` file. If the input is empty,
-     * it redirects the user back with an error message. Otherwise, it writes
-     * the content to the file and returns a success message.
+     * Directory creation uses the shared mode/umask policy. A creation failure
+     * returns a fixed error before writing that site's file. Earlier site files
+     * may already have been saved; this is not a multisite file transaction.
+     * Root writes retain their existing content validation and behavior.
      *
      * @return \Illuminate\Http\RedirectResponse
      */
@@ -445,9 +446,10 @@ class sSeoController
                 file_put_contents(EVO_BASE_PATH . 'robots.txt', $robots);
             } else {
                 foreach ($sites as $site) {
-                    if (!is_dir(EVO_STORAGE_PATH . $site->key)) {
-                        mkdir(EVO_STORAGE_PATH . $site->key, octdec(evo()->getConfig('new_folder_permissions', '0777')), true);
-                        chmod(EVO_STORAGE_PATH . $site->key, octdec(evo()->getConfig('new_folder_permissions', '0777')));
+                    try {
+                        $this->ensureDirectory(EVO_STORAGE_PATH . $site->key);
+                    } catch (DirectoryCreationException) {
+                        return redirect()->back()->with('error', trans('sSeo::global.directory_creation_failed'));
                     }
 
                     $robots = request()->input($site->key . '_robots', '');
@@ -524,6 +526,8 @@ class sSeoController
      *
      * Multisite installations create the site storage directory when needed and write each site's
      * llms.txt independently. Single-site installations require a non-empty root llms.txt body.
+     * Directory creation uses the shared policy and returns an error before a
+     * failed site's write; previously saved site files are not rolled back.
      *
      * @return \Illuminate\Http\RedirectResponse
      * @since 1.4.0
@@ -542,9 +546,10 @@ class sSeoController
                 file_put_contents(EVO_BASE_PATH . 'llms.txt', $llms);
             } else {
                 foreach ($sites as $site) {
-                    if (!is_dir(EVO_STORAGE_PATH . $site->key)) {
-                        mkdir(EVO_STORAGE_PATH . $site->key, octdec(evo()->getConfig('new_folder_permissions', '0777')), true);
-                        chmod(EVO_STORAGE_PATH . $site->key, octdec(evo()->getConfig('new_folder_permissions', '0777')));
+                    try {
+                        $this->ensureDirectory(EVO_STORAGE_PATH . $site->key);
+                    } catch (DirectoryCreationException) {
+                        return redirect()->back()->with('error', trans('sSeo::global.directory_creation_failed'));
                     }
 
                     $llms = request()->input($site->key . '_llms', '');
@@ -763,7 +768,7 @@ class sSeoController
         try {
             $this->settingsWriter()->update($path, function (array $current) use ($updates): string {
                 return $this->dumpSettingsPhp($this->orderSettings(array_merge($current, $updates)));
-            }, octdec(evo()->getConfig('new_folder_permissions', '0777')));
+            }, evo()->getConfig('new_folder_permissions', '0755'));
         } catch (SettingsWriteException $exception) {
             error_log('sSeo settings save failed: ' . ($exception->getPrevious() ?? $exception)->getMessage());
             return redirect()->back()->with('error', __('sSeo::global.settings_save_failed'));
@@ -782,6 +787,39 @@ class sSeoController
     protected function settingsWriter(): SettingsFileWriter
     {
         return new SettingsFileWriter();
+    }
+
+    /**
+     * Establish a site directory before writing robots, llms or a multisite sitemap.
+     *
+     * Failures keep native diagnostics in the server log and propagate to the
+     * caller, which either returns a fixed manager error or aborts generation.
+     * Existing directory modes and the process umask are never changed.
+     *
+     * @param string $directory Trusted package storage destination.
+     * @return void After the directory exists.
+     * @throws DirectoryCreationException On directory creation failure.
+     * @since 1.4.0
+     */
+    protected function ensureDirectory(string $directory): void
+    {
+        try {
+            $this->directoryPolicy()->ensure($directory, evo()->getConfig('new_folder_permissions', '0755'));
+        } catch (DirectoryCreationException $exception) {
+            error_log('sSeo directory creation failed: ' . ($exception->getPrevious() ?? $exception)->getMessage());
+            throw $exception;
+        }
+    }
+
+    /**
+     * Supply the common creation policy for all site file destinations.
+     *
+     * @return DirectoryPolicy Validated mode and native umask behavior.
+     * @since 1.4.0
+     */
+    protected function directoryPolicy(): DirectoryPolicy
+    {
+        return new DirectoryPolicy();
     }
 
     /**
@@ -1029,9 +1067,11 @@ class sSeoController
      * - It gathers the URLs from site content, sCommerce products, and sArticles publications, including
      *   their metadata like `lastmod`, `changefreq`, and `priority`.
      * - The sitemap file is saved as "sitemap.xml" in the storage path specific to the domain in a multisite setup.
+     * - Directory creation failure is logged and propagated before the sitemap write.
      *
      * @param int $root The root ID for the specific multisite. If no multisite is found, it defaults to `0`.
      * @return void
+     * @throws DirectoryCreationException When the site's storage directory cannot be created.
      */
     public function generateMultisiteSitemap(int $root = 0)
     {
@@ -1162,10 +1202,7 @@ class sSeoController
             }
         }
 
-        if (!is_dir(EVO_STORAGE_PATH . $domain->key)) {
-            mkdir(EVO_STORAGE_PATH . $domain->key, octdec(evo()->getConfig('new_folder_permissions', '0777')), true);
-            chmod(EVO_STORAGE_PATH . $domain->key, octdec(evo()->getConfig('new_folder_permissions', '0777')));
-        }
+        $this->ensureDirectory(EVO_STORAGE_PATH . $domain->key);
 
         $this->writeSitemap(EVO_STORAGE_PATH . $domain->key . DIRECTORY_SEPARATOR . 'sitemap.xml', array_values($urls));
     }

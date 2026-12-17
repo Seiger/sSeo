@@ -51,6 +51,7 @@
     'noindex_get_help' => 'Specify the list of $_GET parameters separated by commas. Pages with these options will be banned from indexing.',
     'not_writable' => 'The file <b>:file</b> is not writable.',
     'settings_save_failed' => 'Could not save the settings. Check the configuration directory permissions and server diagnostics, then try again.',
+    'directory_creation_failed' => 'Could not create the storage directory. Check directory permissions and server diagnostics, then try again.',
     'old_url' => 'Old URL',
     'old_url_help' => 'Enter the relative URL of the page to be redirected (excluding the domain).',
     'pages_in_sitemap' => 'Pages in Sitemap',

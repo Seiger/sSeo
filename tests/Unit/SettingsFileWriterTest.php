@@ -10,6 +10,8 @@ use ReflectionMethod;
 use Seiger\sSeo\Controllers\sSeoController;
 use Seiger\sSeo\Support\SettingsFileWriter;
 use Seiger\sSeo\Support\SettingsWriteException;
+use Seiger\sSeo\Support\DirectoryPolicy;
+use Seiger\sSeo\Support\DirectoryCreationException;
 
 /**
  * Exercise atomic publication, failure cleanup and real interprocess serialization.
@@ -374,13 +376,16 @@ class SettingsFileWriterTest extends TestCase
     public function testDirectoryCreationFailureIsExplicit(): void
     {
         $this->path = $this->directory . '/missing/sSeo.php';
-        $writer = new ObservedSettingsWriter();
-        $writer->failure = ['mkdir', 1, false];
+        $policy = $this->createMock(DirectoryPolicy::class);
+        $policy->expects(self::once())->method('ensure')->with(dirname($this->path), null)
+            ->willThrowException(new DirectoryCreationException('Cannot create sSeo directory.'));
+        $writer = $this->getMockBuilder(SettingsFileWriter::class)->onlyMethods(['directoryPolicy'])->getMock();
+        $writer->method('directoryPolicy')->willReturn($policy);
         try {
             $writer->update($this->path, static function (): string { self::fail('Cannot render without a directory.'); });
             self::fail('Expected directory failure.');
         } catch (SettingsWriteException $exception) {
-            self::assertSame('Cannot create settings directory.', $exception->getPrevious()->getMessage());
+            self::assertInstanceOf(DirectoryCreationException::class, $exception->getPrevious());
             self::assertDirectoryDoesNotExist(dirname($this->path));
         }
     }
