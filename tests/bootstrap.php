@@ -1,12 +1,12 @@
 <?php
 
-$composerAutoload = dirname(__DIR__) . '/vendor/autoload.php';
+$composerAutoload = getenv('PACKAGE_AUTOLOAD') ?: dirname(__DIR__) . '/vendor/autoload.php';
 if (is_file($composerAutoload)) {
     require $composerAutoload;
-    return;
 }
 
-// Standalone run (e.g. phpunit.phar): pure support classes need no Evolution CMS runtime.
+// Always test this checkout, even when dependencies include another installed sSeo.
+// Pure support tests can also run standalone without an Evolution CMS dependency tree.
 spl_autoload_register(static function (string $class): void {
     $prefix = 'Seiger\\sSeo\\';
     if (!str_starts_with($class, $prefix)) {
@@ -17,4 +17,4 @@ spl_autoload_register(static function (string $class): void {
     if (is_file($file)) {
         require $file;
     }
-});
+}, true, true);

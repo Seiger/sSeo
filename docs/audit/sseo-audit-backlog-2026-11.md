@@ -2,7 +2,7 @@
 
 Дата зіставлення: **10.11.2026**. Метод: читання локального коду й документів, пошук callers і перевірка Git-стану. Це статичний огляд для планування робіт, без перевірки експлуатації.
 
-**Оновлення 17.12.2026:** наприкінці документа додано результати ізольованих unit-тестів першої зміни C-014 та відкриті GitHub issues. Початковий аудит нижче зберігає свій commit і межі перевірки; його формулювання «поточний» стосуються зрізу 10.11, а не стану після реалізації.
+**Оновлення 17.12.2026:** наприкінці документа додано результати ізольованих unit-тестів C-014 і H-046 та відкриті GitHub issues. Початковий аудит нижче зберігає свій commit і межі перевірки; його формулювання «поточний» стосуються зрізу 10.11, а не стану після реалізації.
 
 ## Зріз, джерела та межі
 
@@ -376,3 +376,27 @@ Severity нижче — формулювання автора issue для **sSe
 4. GH-14 планувати як зміну response lifecycle після перевірки CMS-контракту; не змішувати її з origin validation чи політикою зовнішніх redirects.
 
 Зміна коду вже має commit `65e8eb5` — `fix(settings): escape dollar signs in generated PHP config`. Назва для окремого збереження тестів: `add(tests): cover literal PHP settings serialization`. Доповнення backlog є окремим документальним наміром: `upd(audit): add open GitHub issues and C-014 test results`. Коміти створює користувач; агент не виконував commit, staging чи push. Тестовий файл і цей backlog залишаються незакоміченими.
+
+### H-046: allowlist сортування та PHP 8.4–8.6
+
+**Історія:** H-046, HIGH/CONFIRMED для зрізу 04.11.2026. **Зріз реалізації:** гілка `main`, база `bec3fdeb7a4cd8ad311404e9d8ff04d41610125c`, плюс незакомічені зміни цієї задачі. C-014 і його тести на цьому етапі вже є в історії Git. Попередні записи про незакомічені файли описують стан на час відповідної перевірки.
+
+**Реалізовано:** model scope `src/Models/sRedirect.php:36` перед усіма DB-гілками приймає лише `old_url`, `new_url`, `type`, `site_key` (`src/Models/sRedirect.php:17`). Невідоме або нестрокове `b` дає `old_url`; регістр/пробіли/SQL expressions не розширюють allowlist. Для `d` лише рядок `desc` без урахування регістру дає `DESC`, решта — `ASC`, включно з нестроковими значеннями. Валідація діє і для callers поза HTTP-controller. Наявні natural-order SQL expressions для дозволених полів залишилися без змін; fallback-driver теж отримує тільки дозволений ідентифікатор.
+
+**Ізоляція тестів:** `tests/Unit/RedirectSortingTest.php` використовує справжні Illuminate query builders і connection із callback, який кидає exception при спробі відкрити PDO. Перевіряються SQL/bindings, а не виконання SQL. Після кожного виклику scope відновлюється попередній DB facade. Залежності Illuminate **12.67.0** підключено з наявного vendor без CMS bootstrap, установлення пакетів чи зміни host-залежностей. Unit bootstrap тепер підтримує `PACKAGE_AUTOLOAD` та надає пріоритет вихідному коду цього checkout перед можливим установленим sSeo. Контейнери PHP 8.5/8.6 запускалися без мережі, з read-only mounts і тимчасовим `/tmp`.
+
+**Результати PHPUnit 11.5.58:**
+
+| Перевірений CLI | H-046 окремо | Повна unit-suite після зміни bootstrap |
+| --- | --- | --- |
+| PHP 8.4.20, WSL | 210 tests, 924 assertions — OK | 263 tests, 1044 assertions — OK |
+| PHP 8.5.13, ізольований контейнер | 210 tests, 924 assertions — OK | 263 tests, 1044 assertions — OK |
+| PHP 8.6.0, ізольований контейнер | 210 tests, 924 assertions — OK | 263 tests, 1044 assertions — OK |
+
+Запуски виконано з `--do-not-cache-result --fail-on-warning --fail-on-deprecation --fail-on-notice`. Окрема вибірка охоплює `pgsql`, `mysql`, `mariadb`, `sqlite` і fallback `sqlsrv`; усі чотири дозволені поля; напрями; невідомі/qualified/quoted поля, expressions, SQL-подібний текст, null-byte і нестрокові параметри. Відхилений ввід порівнюється з SQL для безпечного default. Перевірка старого `sRedirect` із базового commit в окремому тимчасовому bootstrap дала **80 failures і 35 errors**, exit code **2**, на тих самих 210 cases; поточний checkout для цього не підмінявся. Так підтверджено, що тести виявляють відсутність allowlist і колишні помилки типів, без виконання запитів.
+
+Приклад ізольованого запуску за наявності vendor залежностей: задати `PACKAGE_AUTOLOAD=/path/to/vendor/autoload.php` та виконати `phpunit --configuration phpunit.xml.dist --do-not-cache-result --fail-on-warning --fail-on-deprecation --fail-on-notice tests/Unit/RedirectSortingTest.php`. За звичайного локального `vendor` змінна необов'язкова. У `.github/workflows/runtime-regressions.yml` матрицю розширено до **8.4, 8.5, 8.6**; GitHub Actions агент не запускав.
+
+**Межі:** закрито кодовий шлях довільного поля сортування до SQL у перевіреному scope та збережено обмеження напрямів. Це не нове підтвердження експлуатації історичної SQLi. Фактичні manager permissions/CSRF з G-01 залишаються окремою задачею; цей запуск не перевіряє виконання natural-order функцій на реальних СУБД чи всю інсталяцію CMS. Наявна Composer-вимога `php: ^8.4` уже охоплює три запитані гілки PHP й не змінювалася.
+
+Пропонована назва коміта: `fix(redirects): allowlist sorting fields across database drivers`. Агент не виконував commit, staging або push; паралельні зміни README не редагувалися в межах H-046.

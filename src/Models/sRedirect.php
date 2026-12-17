@@ -4,9 +4,17 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 
+/**
+ * Store redirect rules and build the manager list's ordering clauses.
+ *
+ * Sort parameters can come directly from the request, so the scope validates
+ * identifiers before interpolating them into database-specific SQL expressions.
+ */
 class sRedirect extends Model
 {
     use HasFactory;
+
+    private const SORT_COLUMNS = ['old_url', 'new_url', 'type', 'site_key'];
 
     protected $fillable = ['site_key', 'old_url', 'new_url', 'type'];
 
@@ -16,17 +24,20 @@ class sRedirect extends Model
      * This method ensures strings with numeric suffixes are sorted as humans expect
      * (e.g., test1, test2, test10) instead of lexicographically (e.g., test1, test10, test2).
      *
-     * Supports PostgreSQL, MySQL, MariaDB, and SQLite.
+     * Supports PostgreSQL, MySQL, MariaDB, and SQLite. Only the manager table's
+     * sortable fields are accepted; unknown or non-string fields use old_url.
+     * Directions are limited to ASC/DESC, with ASC as the fallback.
      *
-     * @param \Illuminate\Database\Query\Builder $builder
-     * @param string $column
-     * @param string $direction
-     * @return \Illuminate\Database\Eloquent\Builder
+     * @param \Illuminate\Database\Eloquent\Builder<static> $builder Query to order without executing it.
+     * @param mixed $column Untrusted sort field, including malformed request input.
+     * @param mixed $direction Case-insensitive direction; only desc selects DESC.
+     * @return \Illuminate\Database\Eloquent\Builder<static> The same query for further chaining.
      */
-    public function scopeOrderByNatural($builder, string $column, string $direction = 'asc')
+    public function scopeOrderByNatural($builder, mixed $column, mixed $direction = 'asc')
     {
+        $column = is_string($column) && in_array($column, self::SORT_COLUMNS, true) ? $column : 'old_url';
+        $direction = is_string($direction) && strtolower($direction) === 'desc' ? 'DESC' : 'ASC';
         $driver = DB::getDriverName();
-        $direction = strtolower($direction) === 'desc' ? 'DESC' : 'ASC';
 
         if ($driver === 'pgsql') {
             return $builder->orderByRaw("
