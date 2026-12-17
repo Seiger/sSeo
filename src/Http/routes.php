@@ -4,6 +4,7 @@ use Illuminate\Support\Facades\Route;
 use Seiger\sSeo\Controllers\sSeoController;
 use Seiger\sSeo\Http\Middleware\ManageSeoFiles;
 use Seiger\sSeo\Http\Middleware\ManageSeoTemplates;
+use Seiger\sSeo\Http\Middleware\ManageSeoSettings;
 
 Route::middleware('mgr')->prefix('sseo/')->name('sSeo.')->group(function () {
     Route::get('dashboard', [sSeoController::class, 'dashboard'])->name('dashboard');
@@ -20,9 +21,11 @@ Route::middleware('mgr')->prefix('sseo/')->name('sSeo.')->group(function () {
         Route::get('llms', [sSeoController::class, 'llms'])->name('llms');
         Route::post('llms', [sSeoController::class, 'updateLlms'])->name('ullms');
     });
-    Route::get('analytics', [sSeoController::class, 'analytics'])->name('analytics');
-    Route::post('analytics', [sSeoController::class, 'updateAnalytics'])->name('uanalytics');
-    Route::get('configure', [sSeoController::class, 'configure'])->name('configure');
-    Route::post('configure', [sSeoController::class, 'updateConfigure'])->name('uconfigure');
+    Route::middleware(ManageSeoSettings::class)->group(function () {
+        Route::get('analytics', [sSeoController::class, 'analytics'])->name('analytics');
+        Route::post('analytics', [sSeoController::class, 'updateAnalytics'])->name('uanalytics');
+        Route::get('configure', [sSeoController::class, 'configure'])->name('configure');
+        Route::post('configure', [sSeoController::class, 'updateConfigure'])->name('uconfigure');
+    });
     Route::post('modulesave', [sSeoController::class, 'updateModuleFields'])->name('modulesave');
 });

@@ -71,6 +71,13 @@ The editors use the root files for a single site and site-key files for sMultisi
 ![Robots](/img/admin/robots.jpg)
 
 ## Configure
+
+Opening and saving **Configure** or **Analytics** requires a manager login, manager access, and the separate `sseo.manage_settings` permission. Without it, both menu links are hidden and direct GET/POST requests return HTTP 403 before reading editor data, writing the PHP configuration or clearing caches. The permission applies across all sites and does not require PRO. CMS `settings`, file/template permissions, resource-edit rights or an administrator role number do not replace this capability check.
+
+After updating, run the package migrations. Migration `2026_12_17_000002_add_sseo_settings_permission` registers **sSeo: manage settings and analytics** under **Seiger packages**. Only the standard Administrator role (ID `1`), if present, receives the initial grant. Assign it explicitly to other trusted roles, then log out and log in again to refresh manager session permissions. Rerunning the migration preserves existing grants, revocations and custom metadata. Rollback removes only this capability and its grants, keeping file/template rights and the shared group.
+
+Authorized requests retain the existing configuration fields, GTM/GA4 validation and per-site analytics mapping. This global capability does not provide separate access per site or permission to edit SEO templates or robots/llms. The existing host `mgr` middleware is retained; its session/CSRF configuration remains the host's responsibility.
+
 Toggle functions: WWW control, redirection, sitemap creation, GET name for pagination, list of $_GET parameters prohibited from indexing, elements on the page in the interface, etc.
 ![Configure](/img/admin/configure.jpg)
 

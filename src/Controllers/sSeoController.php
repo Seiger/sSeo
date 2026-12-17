@@ -21,6 +21,7 @@ use Seiger\sSeo\Facades\sSeo;
 use Seiger\sSeo\Models\sRedirect;
 use Seiger\sSeo\Support\AnalyticsIdParser;
 use Seiger\sSeo\Support\SeoTemplateAccess;
+use Seiger\sSeo\Support\SeoSettingsAccess;
 use Seiger\sSeo\Support\TemplateSettings;
 use Seiger\sSeo\Support\ResourceSeoAccess;
 use Seiger\sSeo\Support\Sitemaper;
@@ -531,12 +532,19 @@ class sSeoController
     }
 
     /**
-     * Returns the view for the configure page.
+     * Authorize the global settings capability before preparing the configuration editor.
      *
-     * @return mixed The view for the configure page.
+     * Direct callers receive the same guard as routes; denied access performs no
+     * rendering or configuration reads beyond authentication/permission lookup.
+     *
+     * @return mixed The configuration editor view.
+     * @throws AccessDeniedHttpException Without manager settings access.
      */
     public function configure()
     {
+        if (!SeoSettingsAccess::allows(evo())) {
+            throw new AccessDeniedHttpException();
+        }
         $data = [
             'tabIcon' => '<i data-lucide="settings" class="w-6 h-6 text-blue-400 drop-shadow-[0_0_6px_#3b82f6]"></i>',
             'tabName' => __('sSeo::global.configure'),
@@ -545,10 +553,18 @@ class sSeoController
     }
 
     /**
-     * Returns the view for the analytics page.
+     * Authorize global analytics access before reading site registrations or tracking IDs.
+     *
+     * The permission covers analytics for every site; it is independent of PRO.
+     *
+     * @return mixed Analytics editor with registered-site tracking values.
+     * @throws AccessDeniedHttpException Without manager settings access.
      */
     public function analytics()
     {
+        if (!SeoSettingsAccess::allows(evo())) {
+            throw new AccessDeniedHttpException();
+        }
         $data = [
             'tabIcon' => '<i data-lucide="bar-chart-3" class="w-6 h-6 text-blue-400 drop-shadow-[0_0_6px_#3b82f6]"></i>',
             'tabName' => __('sSeo::global.analytics'),
@@ -596,12 +612,19 @@ class sSeoController
     }
 
     /**
-     * Updates the configure file with the new values.
+     * Authorize global configuration updates before inspecting input or touching the PHP file.
      *
-     * @return \Illuminate\Http\RedirectResponse The redirect response to the previous page.
+     * Authorized submissions retain the existing field mapping and config writer.
+     * Denial precedes filesystem access and full-cache invalidation.
+     *
+     * @return \Illuminate\Http\RedirectResponse Existing writer success/error navigation.
+     * @throws AccessDeniedHttpException Without manager settings access.
      */
     public function updateConfigure()
     {
+        if (!SeoSettingsAccess::allows(evo())) {
+            throw new AccessDeniedHttpException();
+        }
         $noindexGet = array_map('trim', explode(',', (string)request()->get('noindex_get', '')));
 
         $updates = [
@@ -618,12 +641,19 @@ class sSeoController
     }
 
     /**
-     * Update analytics settings (GTM + GA4) with strict validation.
+     * Authorize global analytics writes before site queries, validation or PHP config I/O.
      *
-     * @return \Illuminate\Http\RedirectResponse
+     * Approved requests retain strict GTM/GA4 validation and the existing per-site
+     * mapping; this capability does not introduce site-specific authorization.
+     *
+     * @return \Illuminate\Http\RedirectResponse Existing writer or validation-error navigation.
+     * @throws AccessDeniedHttpException Without manager settings access.
      */
     public function updateAnalytics()
     {
+        if (!SeoSettingsAccess::allows(evo())) {
+            throw new AccessDeniedHttpException();
+        }
         $updates = [];
         $invalidTokens = [];
 

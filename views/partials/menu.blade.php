@@ -32,16 +32,18 @@
                 <span x-show="open">@lang('sSeo::global.llms')</span>
             </a>
         @endif
-        <a href="{{sSeo::route('sSeo.analytics')}}" @class(['s-nav-menu-item', 's-nav-menu-item--active' => 'sSeo.analytics' == Route::currentRouteName()])>
-            <i data-lucide="bar-chart-3" class="w-5 h-5"></i>
-            <span x-show="open">@lang('sSeo::global.analytics')</span>
-        </a>
-        {{--<a href="#" class="s-nav-menu-item"><i data-lucide="network" class="w-5 h-5"></i><span x-show="open">Sitemap</span></a>
-        <a href="#" class="s-nav-menu-item"><i data-lucide="bar-chart-3" class="w-5 h-5"></i><span x-show="open">Insights</span></a>--}}
-        <a href="{{sSeo::route('sSeo.configure')}}" @class(['s-nav-menu-item', 's-nav-menu-item--active' => 'sSeo.configure' == Route::currentRouteName()])>
-            @svg('tabler-settings', 'w-6 h-6')
-            <span x-show="open">@lang('sSeo::global.configure')</span>
-        </a>
+        @if(\Seiger\sSeo\Support\SeoSettingsAccess::allows(evo()))
+            <a href="{{sSeo::route('sSeo.analytics')}}" @class(['s-nav-menu-item', 's-nav-menu-item--active' => 'sSeo.analytics' == Route::currentRouteName()])>
+                <i data-lucide="bar-chart-3" class="w-5 h-5"></i>
+                <span x-show="open">@lang('sSeo::global.analytics')</span>
+            </a>
+            {{--<a href="#" class="s-nav-menu-item"><i data-lucide="network" class="w-5 h-5"></i><span x-show="open">Sitemap</span></a>
+            <a href="#" class="s-nav-menu-item"><i data-lucide="bar-chart-3" class="w-5 h-5"></i><span x-show="open">Insights</span></a>--}}
+            <a href="{{sSeo::route('sSeo.configure')}}" @class(['s-nav-menu-item', 's-nav-menu-item--active' => 'sSeo.configure' == Route::currentRouteName()])>
+                @svg('tabler-settings', 'w-6 h-6')
+                <span x-show="open">@lang('sSeo::global.configure')</span>
+            </a>
+        @endif
     </nav>
     <span @click="toggle()" role="button" tabindex="0" class="s-pin-btn" :class="open ? 'left-24' : 'left-4'" title="Toggle sidebar">
         <template x-if="open">
