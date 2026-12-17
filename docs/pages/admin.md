@@ -28,8 +28,16 @@ Define fallback templates for meta **Title / Description / Keywords** per langua
 Use placeholders like `[*pagetitle*]`, `[*longtitle*]`, `[(site_name)]`.
 ![Templates](/img/admin/templates.png)
 
-## Robots.txt
-- Edit robots for root or per site key, with **writable** check + warnings.
+## Robots.txt and llms.txt
+
+Both editors require a manager login, manager access, and the dedicated `sseo.manage_files` permission. Without it, their menu links are hidden and direct editor/save requests return HTTP 403. The permission covers the root files and **all sites** in sMultisite; it does not restrict access to individual sites.
+
+After updating sSeo, run the package migrations as described in [Getting started](getting-started.md). Migration `2026_12_17_000000_add_sseo_file_permission` registers **sSeo: manage robots.txt and llms.txt for all sites** in the **Seiger packages** permission group. On first registration, only the standard Administrator role (ID `1`), if present, receives the permission. Assign it explicitly to other trusted roles in the manager's role editor; `settings` and `file_manager` do not grant it. Existing registrations and role assignments are preserved when the migration is rerun.
+
+Log out of the manager and log in again after registration or role changes to refresh session permissions. Until the permission is registered and loaded into the session, the editors remain unavailable. Rolling back the migration removes this permission and all its role assignments while retaining the shared permission group.
+
+The editors use the root files for a single site and site-key files for sMultisite. Filesystem write permissions are still required.
+
 ![Robots](/img/admin/robots.jpg)
 
 ## Configure
