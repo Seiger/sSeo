@@ -22,6 +22,7 @@ use Seiger\sSeo\Models\sRedirect;
 use Seiger\sSeo\Support\AnalyticsIdParser;
 use Seiger\sSeo\Support\SeoTemplateAccess;
 use Seiger\sSeo\Support\SeoSettingsAccess;
+use Seiger\sSeo\Support\SeoRedirectAccess;
 use Seiger\sSeo\Support\TemplateSettings;
 use Seiger\sSeo\Support\ResourceSeoAccess;
 use Seiger\sSeo\Support\Sitemaper;
@@ -94,12 +95,19 @@ class sSeoController
     }
 
     /**
-     * Returns the view for the redirects page.
+     * Authorize global redirect access before changing pagination state or reading records.
      *
-     * @return mixed The view for the redirects page.
+     * The manager capability covers every site; authorized callers retain the
+     * existing search, sort and pagination behavior. Direct calls are guarded too.
+     *
+     * @return mixed Redirect list editor and available site registrations.
+     * @throws AccessDeniedHttpException Without manager redirect access.
      */
     public function redirects()
     {
+        if (!SeoRedirectAccess::allows(evo())) {
+            throw new AccessDeniedHttpException();
+        }
         $data = [
             'tabIcon' => '<i data-lucide="refresh-cw" class="w-6 h-6 text-blue-400 drop-shadow-[0_0_6px_#3b82f6]"></i>',
             'tabName' => __('sSeo::global.redirects'),
@@ -128,22 +136,20 @@ class sSeoController
     }
 
     /**
-     * Add a redirect to list with new data.
+     * Authorize redirect creation before inspecting input, querying rows or clearing cache.
      *
-     * This method:
-     * - Retrieves the submitted redirects from the request.
-     * - Validates the input and returns an error message if no redirects are provided.
-     * - Creates a backup of existing redirects if not already backed up for the current day.
-     * - Maintains a maximum of 5 recent backup files and removes backups older than 7 days.
-     * - Truncates the `sRedirect` table before inserting new redirects.
-     * - Prevents duplicate redirects by checking for existing `old_url` entries.
-     * - Inserts the validated redirects into the database.
-     * - Clears the site cache after updating redirects.
+     * Authorized requests retain existing field validation and duplicate detection
+     * for the selected site/all-sites scope. Creation returns an AJAX table-row
+     * fragment; this capability does not change the permitted target URL policy.
      *
-     * @return \Illuminate\Http\RedirectResponse Redirects back with a success or error message.
+     * @return array{success: bool, message: string, html?: string} Existing AJAX result.
+     * @throws AccessDeniedHttpException Without manager redirect access.
      */
     public function addRedirect()
     {
+        if (!SeoRedirectAccess::allows(evo())) {
+            throw new AccessDeniedHttpException();
+        }
         $redirect = request()->only(['old_url', 'new_url', 'redirect_type', 'site_key']);
 
         if (empty($redirect)) {
@@ -182,24 +188,20 @@ class sSeoController
     }
 
     /**
-     * Delete a redirect record by ID (AJAX).
+     * Authorize redirect deletion before request-method checks or any record lookup.
      *
-     * This method handles an incoming DELETE request and deletes a redirect entry from the database
-     * using the ID provided in the JSON request payload. It returns a success or error response
-     * depending on the request method and deletion outcome.
+     * Approved DELETE calls use the existing JSON integer ID lookup and response.
+     * The permission is global across sites; method/missing-record and cache behavior
+     * remain the responsibility of the existing deletion path.
      *
-     * Expected JSON payload:
-     * {
-     *     "id": int // ID of the redirect record to delete
-     * }
-     *
-     * @return array{
-     *     success: bool,
-     *     message: string
-     * }
+     * @return array{success: bool, message: string} Existing AJAX deletion result.
+     * @throws AccessDeniedHttpException Without manager redirect access.
      */
     public function delRedirect()
     {
+        if (!SeoRedirectAccess::allows(evo())) {
+            throw new AccessDeniedHttpException();
+        }
         if (!request()->isMethod('DELETE')) {
             return [
                 'success' => false,

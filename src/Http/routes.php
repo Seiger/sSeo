@@ -5,12 +5,15 @@ use Seiger\sSeo\Controllers\sSeoController;
 use Seiger\sSeo\Http\Middleware\ManageSeoFiles;
 use Seiger\sSeo\Http\Middleware\ManageSeoTemplates;
 use Seiger\sSeo\Http\Middleware\ManageSeoSettings;
+use Seiger\sSeo\Http\Middleware\ManageSeoRedirects;
 
 Route::middleware('mgr')->prefix('sseo/')->name('sSeo.')->group(function () {
     Route::get('dashboard', [sSeoController::class, 'dashboard'])->name('dashboard');
-    Route::get('redirects', [sSeoController::class, 'redirects'])->name('redirects');
-    Route::post('aredirect', [sSeoController::class, 'addRedirect'])->name('aredirect');
-    Route::delete('dredirect', [sSeoController::class, 'delRedirect'])->name('dredirect');
+    Route::middleware(ManageSeoRedirects::class)->group(function () {
+        Route::get('redirects', [sSeoController::class, 'redirects'])->name('redirects');
+        Route::post('aredirect', [sSeoController::class, 'addRedirect'])->name('aredirect');
+        Route::delete('dredirect', [sSeoController::class, 'delRedirect'])->name('dredirect');
+    });
     Route::middleware(ManageSeoTemplates::class)->group(function () {
         Route::get('templates', [sSeoController::class, 'templates'])->name('templates');
         Route::post('templates', [sSeoController::class, 'updateTemplates'])->name('utemplates');

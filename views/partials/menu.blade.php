@@ -10,7 +10,7 @@
             @svg('tabler-layout-dashboard', 'w-6 h-6')
             <span x-show="open">@lang('sSeo::global.dashboard')</span>
         </a>
-        @if(config('seiger.settings.sSeo.redirects_enabled', 0) == 1)
+        @if(\Seiger\sSeo\Support\SeoRedirectAccess::allows(evo()) && config('seiger.settings.sSeo.redirects_enabled', 0) == 1)
             <a href="{{sSeo::route('sSeo.redirects')}}" @class(['s-nav-menu-item', 's-nav-menu-item--active' => 'sSeo.redirects' == Route::currentRouteName()])>
                 @svg('tabler-refresh', 'w-6 h-6')
                 <span x-show="open">@lang('sSeo::global.redirects')</span>

@@ -12,6 +12,13 @@ sidebar_position: 4
 ![Dashboard](/img/admin/dashboard.jpg)
 
 ## Redirects
+
+Listing, adding and deleting redirect rules requires a manager login, manager access, and the separate `sseo.manage_redirects` permission. Without it, the menu link is hidden and direct GET/POST/DELETE requests return HTTP 403 before record queries, writes or cache clearing. PRO, CMS `settings`, `sseo.manage_settings`, file/template permissions, resource-edit rights or an administrator role number do not replace this capability check. The existing `redirects_enabled` flag also controls menu visibility; the new permission does not enable frontend redirects.
+
+After updating, run the package migrations. Migration `2026_12_17_000003_add_sseo_redirect_permission` registers **sSeo: manage redirects** under **Seiger packages**. Only the standard Administrator role (ID `1`), if present, receives the initial grant. Assign it explicitly to other trusted roles, then log out and log in again to refresh manager session permissions. Rerunning the migration preserves existing grants, revocations and custom metadata. Rollback removes only this capability and its grants, keeping settings/file/template rights and the shared group.
+
+The permission is global across all sites, including all-site rules. Existing search, sort, pagination, add/delete responses and target URL behavior are retained. It does not introduce separate site ACLs or a policy for external redirect targets. The existing host `mgr` middleware is retained; its session/CSRF configuration remains the host's responsibility.
+
 - Add/edit simple redirects: **Old URL** → **New URL** (301/302), per‑site (*sMultisite*).
 - Sort by fields.
 - Check for duplicates/empty files.
