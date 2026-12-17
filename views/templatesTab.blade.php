@@ -5,6 +5,7 @@
     </button>
 @endsection
 @section('content')
+    {{-- Prefix one LF because HTML consumes the first LF inside a textarea. --}}
     @if(evo()->getConfig('sseo_pro', false))
         <form id="form" name="form" method="post" enctype="multipart/form-data" action="{{sSeo::route('sSeo.utemplates')}}" onsubmit="documentDirty=false;">
             @csrf
@@ -33,7 +34,7 @@
                                                 {{strtoupper($lang)}}
                                             </div>
                                         @endif
-                                        <textarea name="sseo_meta_title_document_{{$lang}}" id="sseo_meta_title_document_{{$lang}}">{!!evo()->getConfig('sseo_meta_title_document_' . $lang, '[*pagetitle*] - [(site_name)]')!!}</textarea>
+                                        <textarea name="sseo_meta_title_document_{{$lang}}" id="sseo_meta_title_document_{{$lang}}">{{"\n" . evo()->getConfig('sseo_meta_title_document_' . $lang, '[*pagetitle*] - [(site_name)]')}}</textarea>
                                     </div>
                                 @endforeach
                             </div>
@@ -51,7 +52,7 @@
                                                 {{strtoupper($lang)}}
                                             </div>
                                         @endif
-                                        <textarea name="sseo_meta_description_document_{{$lang}}" id="sseo_meta_description_document_{{$lang}}">{!!evo()->getConfig('sseo_meta_description_document_' . $lang, '[*pagetitle*] - [(site_name)]')!!}</textarea>
+                                        <textarea name="sseo_meta_description_document_{{$lang}}" id="sseo_meta_description_document_{{$lang}}">{{"\n" . evo()->getConfig('sseo_meta_description_document_' . $lang, '[*pagetitle*] - [(site_name)]')}}</textarea>
                                     </div>
                                 @endforeach
                             </div>
@@ -69,7 +70,7 @@
                                                 {{strtoupper($lang)}}
                                             </div>
                                         @endif
-                                        <textarea name="sseo_meta_keywords_document_{{$lang}}" id="sseo_meta_keywords_document_{{$lang}}">{!!evo()->getConfig('sseo_meta_keywords_document_' . $lang, '[*pagetitle*], [*longtitle*]')!!}</textarea>
+                                        <textarea name="sseo_meta_keywords_document_{{$lang}}" id="sseo_meta_keywords_document_{{$lang}}">{{"\n" . evo()->getConfig('sseo_meta_keywords_document_' . $lang, '[*pagetitle*], [*longtitle*]')}}</textarea>
                                     </div>
                                 @endforeach
                             </div>
@@ -105,7 +106,7 @@
                                                     {{strtoupper($lang)}}
                                                 </div>
                                             @endif
-                                            <textarea name="sseo_meta_title_prodcat_{{$lang}}" id="sseo_meta_title_prodcat_{{$lang}}">{!!evo()->getConfig('sseo_meta_title_prodcat_' . $lang, '[*pagetitle*] - [(site_name)]')!!}</textarea>
+                                            <textarea name="sseo_meta_title_prodcat_{{$lang}}" id="sseo_meta_title_prodcat_{{$lang}}">{{"\n" . evo()->getConfig('sseo_meta_title_prodcat_' . $lang, '[*pagetitle*] - [(site_name)]')}}</textarea>
                                         </div>
                                     @endforeach
                                 </div>
@@ -123,7 +124,7 @@
                                                     {{strtoupper($lang)}}
                                                 </div>
                                             @endif
-                                            <textarea name="sseo_meta_description_prodcat_{{$lang}}" id="sseo_meta_description_prodcat_{{$lang}}">{!!evo()->getConfig('sseo_meta_description_prodcat_' . $lang, '[*pagetitle*] - [(site_name)]')!!}</textarea>
+                                            <textarea name="sseo_meta_description_prodcat_{{$lang}}" id="sseo_meta_description_prodcat_{{$lang}}">{{"\n" . evo()->getConfig('sseo_meta_description_prodcat_' . $lang, '[*pagetitle*] - [(site_name)]')}}</textarea>
                                         </div>
                                     @endforeach
                                 </div>
@@ -141,7 +142,7 @@
                                                     {{strtoupper($lang)}}
                                                 </div>
                                             @endif
-                                            <textarea name="sseo_meta_keywords_prodcat_{{$lang}}" id="sseo_meta_keywords_prodcat_{{$lang}}">{!!evo()->getConfig('sseo_meta_keywords_prodcat_' . $lang, '[*pagetitle*], [*longtitle*]')!!}</textarea>
+                                            <textarea name="sseo_meta_keywords_prodcat_{{$lang}}" id="sseo_meta_keywords_prodcat_{{$lang}}">{{"\n" . evo()->getConfig('sseo_meta_keywords_prodcat_' . $lang, '[*pagetitle*], [*longtitle*]')}}</textarea>
                                         </div>
                                     @endforeach
                                 </div>
@@ -176,7 +177,7 @@
                                                     {{strtoupper($lang)}}
                                                 </div>
                                             @endif
-                                            <textarea name="sseo_meta_title_product_{{$lang}}" id="sseo_meta_title_product_{{$lang}}">{!!evo()->getConfig('sseo_meta_title_product_' . $lang, '[*pagetitle*] - [(site_name)]')!!}</textarea>
+                                            <textarea name="sseo_meta_title_product_{{$lang}}" id="sseo_meta_title_product_{{$lang}}">{{"\n" . evo()->getConfig('sseo_meta_title_product_' . $lang, '[*pagetitle*] - [(site_name)]')}}</textarea>
                                         </div>
                                     @endforeach
                                 </div>
@@ -194,7 +195,7 @@
                                                     {{strtoupper($lang)}}
                                                 </div>
                                             @endif
-                                            <textarea name="sseo_meta_description_product_{{$lang}}" id="sseo_meta_description_product_{{$lang}}">{!!evo()->getConfig('sseo_meta_description_product_' . $lang, '[*pagetitle*] - [(site_name)]')!!}</textarea>
+                                            <textarea name="sseo_meta_description_product_{{$lang}}" id="sseo_meta_description_product_{{$lang}}">{{"\n" . evo()->getConfig('sseo_meta_description_product_' . $lang, '[*pagetitle*] - [(site_name)]')}}</textarea>
                                         </div>
                                     @endforeach
                                 </div>
@@ -212,7 +213,7 @@
                                                     {{strtoupper($lang)}}
                                                 </div>
                                             @endif
-                                            <textarea name="sseo_meta_keywords_product_{{$lang}}" id="sseo_meta_keywords_product_{{$lang}}">{!!evo()->getConfig('sseo_meta_keywords_product_' . $lang, '[*pagetitle*], [*longtitle*]')!!}</textarea>
+                                            <textarea name="sseo_meta_keywords_product_{{$lang}}" id="sseo_meta_keywords_product_{{$lang}}">{{"\n" . evo()->getConfig('sseo_meta_keywords_product_' . $lang, '[*pagetitle*], [*longtitle*]')}}</textarea>
                                         </div>
                                     @endforeach
                                 </div>

@@ -5,6 +5,7 @@
     </button>
 @endsection
 @section('content')
+    {{-- Prefix one LF because HTML consumes the first LF inside a textarea. --}}
     <form id="form" name="form" method="post" enctype="multipart/form-data" action="{{sSeo::route('sSeo.ullms')}}" onsubmit="documentDirty=false;">
         @csrf
         @foreach ($llms as $key => $llm)
@@ -32,7 +33,7 @@
                     </span>
                     <div x-ref="content" x-bind:style="open ? 'min-height:' + $refs.content.scrollHeight + 'px' : 'max-height: 0px'" class="s-meta-block-content">
                         <div class="p-6 space-y-6">
-                            <textarea name="{{$key}}" id="{{$key}}" onchange="documentDirty=true;">{!!trim($llm ?? '') ? file_get_contents($llm) : ''!!}</textarea>
+                            <textarea name="{{$key}}" id="{{$key}}" onchange="documentDirty=true;">{{"\n" . (trim($llm ?? '') ? file_get_contents($llm) : '')}}</textarea>
                         </div>
                     </div>
                 </div>

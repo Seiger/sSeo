@@ -5,6 +5,7 @@
     </button>
 @endsection
 @section('content')
+    {{-- Prefix one LF because HTML consumes the first LF inside a textarea. --}}
     <form id="form" name="form" method="post" enctype="multipart/form-data" action="{{sSeo::route('sSeo.urobots')}}" onsubmit="documentDirty=false;">
         @csrf
         @foreach ($robots as $key => $robot)
@@ -28,7 +29,7 @@
                     </span>
                     <div x-ref="content" x-bind:style="open ? 'min-height:' + $refs.content.scrollHeight + 'px' : 'max-height: 0px'" class="s-meta-block-content">
                         <div class="p-6 space-y-6">
-                            <textarea name="{{$key}}" id="{{$key}}" onchange="documentDirty=true;">{!!trim($robot ?? '') ? file_get_contents($robot) : (file_exists(EVO_BASE_PATH . 'sample-robots.txt') ? file_get_contents(EVO_BASE_PATH . 'sample-robots.txt') : '')!!}</textarea>
+                            <textarea name="{{$key}}" id="{{$key}}" onchange="documentDirty=true;">{{"\n" . (trim($robot ?? '') ? file_get_contents($robot) : (file_exists(EVO_BASE_PATH . 'sample-robots.txt') ? file_get_contents(EVO_BASE_PATH . 'sample-robots.txt') : ''))}}</textarea>
                         </div>
                     </div>
                 </div>
