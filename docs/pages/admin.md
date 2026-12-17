@@ -28,6 +28,14 @@ Define fallback templates for meta **Title / Description / Keywords** per langua
 Use placeholders like `[*pagetitle*]`, `[*longtitle*]`, `[(site_name)]`.
 ![Templates](/img/admin/templates.png)
 
+## Resource SEO fields
+
+SEO editors inherit the resource's edit permissions. Existing CMS documents require `edit_document` and `save_document`, plus access to that document's manager group when `privatemgr` is enabled. The standard administrator role retains the CMS document-group bypass but still needs the action permissions. Creating a document uses `new_document` and `save_document` only when the server save event reports creation; a direct SEO POST cannot select this mode.
+
+Products require `exec_module` and the installed sCommerce catalog policy (`contentSave`, currently `scommerce_catalog_edit`). Legacy sCommerce installations without that policy and the inspected sArticles module use their existing `exec_module` boundary. The owning package must be enabled, and the target record must exist. These module permissions do not add per-product, per-article, or per-site isolation where the owning module has none.
+
+Direct SEO saves return HTTP 403 for forbidden or missing targets, unknown resource types, and deleted CMS documents. Document/product save events bind the ID and type to the server event, overriding submitted identities; unauthorized event payloads are not passed to the SEO writer. The trusted programmatic `updateSeoFields()` API remains available to integrations, which must authorize their callers. Global SEO templates and robots/llms use separate access rules.
+
 ## Robots.txt and llms.txt
 
 Both editors require a manager login, manager access, and the dedicated `sseo.manage_files` permission. Without it, their menu links are hidden and direct editor/save requests return HTTP 403. The permission covers the root files and **all sites** in sMultisite; it does not restrict access to individual sites.

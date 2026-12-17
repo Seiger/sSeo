@@ -2,10 +2,15 @@
 
 use Seiger\sCommerce\Controllers\TabProductController;
 use Seiger\sSeo\Models\sSeoModel;
+use Seiger\sSeo\Support\ResourceSeoAccess;
+use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 
 switch (request()->input('get')) {
     case 'sseoproduct':
         $requestId = (int)request()->input('i', 0);
+        if (!(new ResourceSeoAccess(evo()))->allows(request()->input('i'), 'product')) {
+            throw new AccessDeniedHttpException();
+        }
         $iUrl = trim($iUrl) ?: '&i=0';
 
         $result = (new TabProductController())->content($requestId);

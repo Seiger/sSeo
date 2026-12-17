@@ -19,7 +19,9 @@ use Seiger\sMultisite\Models\sMultisite;
 use Seiger\sSeo\Facades\sSeo;
 use Seiger\sSeo\Models\sRedirect;
 use Seiger\sSeo\Support\AnalyticsIdParser;
+use Seiger\sSeo\Support\ResourceSeoAccess;
 use Seiger\sSeo\Support\Sitemaper;
+use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use View;
 
 /**
@@ -1201,15 +1203,24 @@ class sSeoController
     /**
      * Updates SEO module fields and redirects back to the previous page.
      *
-     * This method retrieves SEO field data from the request input and updates
-     * the corresponding fields using `sSeo::updateSeoFields()`. After updating,
-     * it redirects the user back to the previous page.
+     * Authorizes the requested existing resource using its owning edit permissions
+     * before invoking the shared writer. Request data never enables creation mode.
+     * After updating, it redirects the user back to the previous page.
      *
      * @return void
+     * @throws AccessDeniedHttpException When resource editing is not allowed.
      */
     public function updateModuleFields()
     {
-        sSeo::updateSeoFields(request()->input('sseo', []));
+        $data = request()->input('sseo', []);
+        if (!is_array($data) || !(new ResourceSeoAccess(evo()))->allows(
+            $data['resource_id'] ?? null, $data['resource_type'] ?? 'document'
+        )) {
+            throw new AccessDeniedHttpException();
+        }
+        $data['resource_id'] = (int)$data['resource_id'];
+        $data['resource_type'] = $data['resource_type'] ?? 'document';
+        sSeo::updateSeoFields($data);
         header('Location: ' . htmlspecialchars_decode(back()->getTargetUrl()));
         exit();
     }

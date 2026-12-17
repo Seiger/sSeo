@@ -12,6 +12,7 @@ use Seiger\sSeo\Models\sRedirect;
 use Seiger\sSeo\Models\sSeoModel as sSeoModel;
 use Seiger\sSeo\Support\FieldExtensions;
 use Seiger\sSeo\Support\RedirectGuard;
+use Seiger\sSeo\Support\ResourceSeoAccess;
 
 $sseoResourceDefaults = static fn (): array => [
     'robots' => '',
@@ -356,9 +357,12 @@ Event::listen('evolution.OnWebPagePrerender', function() {
 });
 
 /**
- * Render SEO Fields
+ * Render manager SEO fields only after authorizing the selected existing resource.
  */
 Event::listen('evolution.OnRenderSeoFields', function($params) {
+    if (!(new ResourceSeoAccess(evo()))->allows($params['id'] ?? null, $params['type'] ?? 'document')) {
+        return;
+    }
     $id = intval($params['id'] ?? 0);
     $type = $params['type'] ?? 'document';
     $lang = $params['lang'] ?? 'base';
@@ -384,9 +388,12 @@ Event::listen('evolution.OnRenderSeoFields', function($params) {
 });
 
 /**
- * Render SEO Tab
+ * Render the document SEO tab using the same resource-edit policy as direct saves.
  */
 Event::listen('evolution.OnDocFormRender', function($params) {
+    if (!(new ResourceSeoAccess(evo()))->allows($params['id'] ?? null, 'document')) {
+        return;
+    }
     if (isset($params['id']) && !empty($params['id']) && !evo()->getConfig('check_sLang', false)) {
         $lang = $params['lang'] ?? 'base';
         $domainKey = sSeo::resolveDocumentDomainKey(
@@ -445,6 +452,9 @@ Event::listen('evolution.sArticlesManagerModalDefaultsEvent', function($params) 
 Event::listen('evolution.sArticlesManagerModalDataEvent', function($params) use ($sseoResourceData, $sseoResourceDomainKey) {
     $article = $params['article'] ?? null;
     $articleId = (int) ($params['articleId'] ?? (is_object($article) ? ($article->id ?? 0) : 0));
+    if (!(new ResourceSeoAccess(evo()))->allows($articleId, 'article')) {
+        return ['seo' => []];
+    }
     $domainKey = $sseoResourceDomainKey($article ?: $articleId, '\Seiger\sArticles\Models\sArticle');
     $languages = array_values(array_filter((array) ($params['languages'] ?? [])));
 
@@ -460,6 +470,11 @@ Event::listen('evolution.sArticlesManagerModalDataEvent', function($params) use 
 });
 
 Event::listen('evolution.sArticlesManagerModalFieldsEvent', function($params) use ($sseoResourceFields, $sseoResourcePlaceholders) {
+    $article = $params['resource'] ?? $params['article'] ?? null;
+    $articleId = $params['resourceId'] ?? $params['articleId'] ?? (is_object($article) ? ($article->id ?? 0) : 0);
+    if ($articleId && !(new ResourceSeoAccess(evo()))->allows($articleId, 'article')) {
+        return [];
+    }
     if (($params['multilingual'] ?? false) === true) {
         $language = (string) ($params['language'] ?? 'base');
 
@@ -505,19 +520,30 @@ Event::listen('evolution.sArticlesManagerModalOptionsEvent', function($params) {
 });
 
 /**
- * Save SEO fields
+ * Save submitted SEO only for an authorized server event target.
+ *
+ * Request identities never replace document/product event identities. Creation
+ * permission is selected from the CMS event mode; standalone POST cannot set it.
+ * Sitemap generation retains the existing document save lifecycle.
  */
 Event::listen('evolution.OnDocFormSave', function($params) {
-    if (isset($params['id']) && !empty($params['id'])) {
-        $data = array_merge(['resource_id' => $params['id'], 'resource_type' => 'document'], request()->input('sseo', []));
+    $input = request()->input('sseo', []);
+    if (is_array($input) && $input !== [] && (new ResourceSeoAccess(evo()))->allows(
+        $params['id'] ?? null, 'document', ($params['mode'] ?? '') === 'new'
+    )) {
+        $data = array_replace($input, ['resource_id' => (int)$params['id'], 'resource_type' => 'document']);
         sSeo::updateSeoFields($data);
     }
     sSeo::generateSitemap(intval($params['id'] ?? 0));
 });
 Event::listen('evolution.sCommerceAfterProductContentSave', function($params) {
-    if (isset($params['product']) && $params['product']->id) {
+    $input = request()->input('sseo', []);
+    if (is_array($input) && $input !== [] && (new ResourceSeoAccess(evo()))->allows($params['product']->id ?? null, 'product')) {
         $lang = $params['content']?->lang ?? 'base';
-        $data = array_merge(['resource_id' => $params['product']->id, 'resource_type' => 'product'], request()->input('sseo', []));
+        $data = array_replace($input, ['resource_id' => (int)$params['product']->id, 'resource_type' => 'product']);
+        if (isset($data[$lang]) && !is_array($data[$lang])) {
+            return;
+        }
         $data['domain_key'] = $data[$lang]['domain_key'] = 'default';
         //$scopes = DB::table('s_product_category')->where('product', $params['product']->id)->whereLike('scope', 'primary_%')->get()?->pluck('scope')?->toArray();
 
@@ -536,7 +562,7 @@ Event::listen('evolution.sArticlesAfterContentSave', function($params) use ($sse
     $content = $params['content'] ?? null;
     $articleId = is_object($article) ? ($article->id ?? 0) : (int)$article;
 
-    if ($articleId > 0) {
+    if ((new ResourceSeoAccess(evo()))->allows($articleId, 'article')) {
         $lang = $content?->lang ?? 'base';
         $seo = (array) data_get($params, 'data.seo', request()->input('sseo', []));
         $seo = array_replace($sseoResourceDefaults(), (array) data_get($seo, $lang, $seo));
