@@ -10,28 +10,47 @@ jobs:
           node-version: '22'
       - run: node --test tests/js/*.test.cjs
   runtime:
+    name: PHP ${{ matrix.php }} / Evolution ${{ matrix.core.name }}
     runs-on: ubuntu-latest
     strategy:
       matrix:
         php: ['8.4', '8.5', '8.6']
+        core:
+          - name: '3.5.12'
+            ref: '500d221e4f9a0a565043a08299270f95af4358f7'
+          - name: '3.6.x'
+            ref: '961b716ab56eb1c16b8884e5521182e657761ca1'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
         with:
           repository: evolution-cms/evolution
-          ref: 3.6.x
+          ref: ${{ matrix.core.ref }}
           path: .test-core
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: mbstring, dom, xml, sqlite3, pdo_sqlite, gd, intl, zip
+          coverage: none
+          tools: composer:2.11.4, phpunit:11.5.58
+      - name: Install compatible dependency profile
+        run: |
+          composer update --working-dir=.test-core/core nesbot/carbon --with=nesbot/carbon:3.15.2 --minimal-changes --no-dev --no-scripts --no-plugins --no-interaction --no-progress --prefer-dist
+          if [ -f .test-core/core/functions/patch-illuminate.php ]; then
+            php .test-core/core/functions/patch-illuminate.php
+          fi
+          composer check-platform-reqs --working-dir=.test-core/core --no-dev
       - uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php }}
           extensions: mbstring, dom, xml, sqlite3, pdo_sqlite, gd, intl, zip
           coverage: none
-      - run: composer install --working-dir=.test-core/core --no-interaction --no-scripts --prefer-dist
+          tools: phpunit:11.5.58
       - name: Run package regression scripts
         env:
           SGALLERY_AUTOLOAD: ${{ github.workspace }}/.test-core/core/vendor/autoload.php
           SCOMMERCE_TEST_AUTOLOAD: ${{ github.workspace }}/.test-core/core/vendor/autoload.php
           PACKAGE_AUTOLOAD: ${{ github.workspace }}/.test-core/core/vendor/autoload.php
         run: |
-          for test in tests/runtime/*-test.php; do php "$test"; done
-          php .test-core/core/vendor/phpunit/phpunit/phpunit --colors=never -c phpunit.xml.dist
+          for test in tests/runtime/*-test.php; do php -d error_reporting=-1 "$test"; done
+          php -d error_reporting=-1 "$(command -v phpunit)" --colors=never -c phpunit.xml.dist --do-not-cache-result --fail-on-warning --fail-on-deprecation --fail-on-notice --fail-on-phpunit-deprecation

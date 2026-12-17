@@ -5,10 +5,16 @@ sidebar_position: 2
 ---
 
 ## Вимоги
-- Evolution CMS **3.2.7+**
-- PHP **8.3+**
+- Evolution CMS **3.5+**
+- PHP **8.4 / 8.5 / 8.6**
 - Composer **2.2+**
 - Одна з: **MySQL 8.0+** / **MariaDB 10.5+** / **PostgreSQL 10+** / **SQLite 3.25+**
+
+### Залежності для PHP 8.6
+
+Використовуй сумісне дерево залежностей CMS та Carbon **3.14+**. Строга тестова матриця перевіряє Evolution **3.5.12** з офіційним hook сумісності Illuminate 12 та зафіксований commit **3.6.x** з Illuminate 13; обидва профілі використовують Carbon **3.15.2**.
+
+Зберігай етап підготовки залежностей CMS під час встановлення через Composer. У CMS 3.5 параметр `--no-scripts` також пропускає [офіційний hook сумісності Illuminate](https://github.com/evolution-cms/evolution/blob/500d221e4f9a0a565043a08299270f95af4358f7/core/functions/patch-illuminate.php), який у такому разі потрібно виконати явно. Саме оновлення sSeo не виправляє vendor старого ядра. Пакет не приглушує deprecation і не змінює залежності під час обробки запитів.
 
 ## Встановлення за допомогою пакета artisan
 

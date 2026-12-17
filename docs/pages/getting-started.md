@@ -5,10 +5,16 @@ sidebar_position: 2
 ---
 
 ## Requirements
-- Evolution CMS **3.2.7+**
-- PHP **8.3+**
+- Evolution CMS **3.5+**
+- PHP **8.4 / 8.5 / 8.6**
 - Composer **2.2+**
 - One of: **MySQL 8.0+** / **MariaDB 10.5+** / **PostgreSQL 10+** / **SQLite 3.25+**
+
+### PHP 8.6 dependencies
+
+Use a compatible CMS dependency tree and Carbon **3.14+**. The strict test matrix verifies Evolution **3.5.12** with its official Illuminate 12 compatibility hook, and a pinned **3.6.x** core with Illuminate 13; both use Carbon **3.15.2**.
+
+Preserve the CMS dependency preparation step when installing with Composer. In CMS 3.5, `--no-scripts` also skips the [official Illuminate compatibility hook](https://github.com/evolution-cms/evolution/blob/500d221e4f9a0a565043a08299270f95af4358f7/core/functions/patch-illuminate.php), which must then be run explicitly. Updating sSeo alone does not repair an older host's vendor files. The package does not suppress deprecations or patch dependencies when serving requests.
 
 ## Install by artisan package
 
