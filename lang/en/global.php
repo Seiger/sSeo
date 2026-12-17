@@ -78,6 +78,7 @@
     'site_key' => 'Website',
     'success_updated' => 'Data successfully updated!',
     'templates' => 'Meta Templates',
+    'templates_invalid' => 'Invalid SEO template settings. Nothing was saved.',
     'templates_help' => 'Customize templates to generate SEO fields such as titles, descriptions, and keywords.',
     'templates_icon' => 'fa fas fa-pencil-alt',
     'title' => 'sSeo',

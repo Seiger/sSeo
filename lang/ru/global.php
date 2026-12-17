@@ -78,6 +78,7 @@
     'site_key' => 'Сайт',
     'success_updated' => 'Дані успішно оновлено!',
     'templates' => 'Шаблони Meta',
+    'templates_invalid' => 'Некорректные настройки SEO-шаблонов. Изменения не сохранены.',
     'templates_help' => 'Налаштування шаблонів для генерації SEO полів, таких як заголовки, описи та ключові слова.',
     'templates_icon' => 'fa fas fa-pencil-alt',
     'title' => 'sSeo',

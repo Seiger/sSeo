@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Cookie;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use InvalidArgumentException;
 use Psr\Container\ContainerExceptionInterface;
 use Psr\Container\NotFoundExceptionInterface;
 use Seiger\sArticles\Models\sArticle;
@@ -19,9 +20,12 @@ use Seiger\sMultisite\Models\sMultisite;
 use Seiger\sSeo\Facades\sSeo;
 use Seiger\sSeo\Models\sRedirect;
 use Seiger\sSeo\Support\AnalyticsIdParser;
+use Seiger\sSeo\Support\SeoTemplateAccess;
+use Seiger\sSeo\Support\TemplateSettings;
 use Seiger\sSeo\Support\ResourceSeoAccess;
 use Seiger\sSeo\Support\Sitemaper;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
+use Symfony\Component\HttpKernel\Exception\UnprocessableEntityHttpException;
 use View;
 
 /**
@@ -213,100 +217,108 @@ class sSeoController
     /**
      * Prepare the templates for editing and return the view.
      *
-     * This method initializes the templates for SEO fields, including the document's meta title, description,
-     * and keywords. If the `sCommerce` module is enabled, additional templates for product and category pages
-     * are added. The method then prepares a code editor for these templates using the `textEditor` method.
-     * Finally, it returns the view with the editor configurations and the templates to be edited.
+     * Authorizes the global template capability and PRO before reading settings
+     * or preparing the editor. Its CodeMirror IDs use the same server-derived
+     * field/type/language allowlist as the POST writer.
      *
      * @return \Illuminate\View\View The view for editing SEO templates, including the code editor for the templates.
+     * @throws AccessDeniedHttpException Without global template access.
      */
     public function templates()
     {
+        if (!SeoTemplateAccess::allows(evo())) {
+            throw new AccessDeniedHttpException();
+        }
         $data = [
             'tabIcon' => '<i data-lucide="file-text" class="w-6 h-6 text-blue-400 drop-shadow-[0_0_6px_#3b82f6]"></i>',
             'tabName' => __('sSeo::global.templates'),
         ];
 
-        if(evo()->getConfig('sseo_pro', false)) {
-            $langs = ['base'];
-            $registereds = ['sseo_meta_title_document', 'sseo_meta_description_document', 'sseo_meta_keywords_document'];
-            $productPlaceholderMore = ', [*sku*], [*rating*], [*price*]';
+        $langs = $this->templateLanguages();
+        $productPlaceholderMore = ', [*sku*], [*rating*], [*price*]';
 
-            if (evo()->getConfig('check_sCommerce', false)) {
-                $regCommPCat = ['sseo_meta_title_prodcat', 'sseo_meta_description_prodcat', 'sseo_meta_keywords_prodcat'];
-                $regCommProd = ['sseo_meta_title_product', 'sseo_meta_description_product', 'sseo_meta_keywords_product'];
-                $registereds = array_merge($registereds, $regCommPCat, $regCommProd);
-
-                $configuredAliases = config('seiger.settings.sSeo.product_attribute_aliases', []);
-                if (is_string($configuredAliases)) {
-                    $configuredAliases = array_map('trim', explode(',', $configuredAliases));
-                }
-
-                $configuredAliases = array_values(array_filter(array_map('strval', (array)$configuredAliases), static fn(string $v): bool => trim($v) !== ''));
-                if (!empty($configuredAliases)) {
-                    $realAliases = sAttribute::query()
-                        ->active()
-                        ->whereIn('alias', $configuredAliases)
-                        ->pluck('alias')
-                        ->map(static fn($alias) => trim((string)$alias))
-                        ->filter()
-                        ->unique()
-                        ->values()
-                        ->all();
-
-                    if (!empty($realAliases)) {
-                        $productPlaceholderMore .= ', ' . implode(', ', array_map(static fn(string $alias): string => '[*' . $alias . '*]', $realAliases));
-                    }
-                }
+        if (evo()->getConfig('check_sCommerce', false)) {
+            $configuredAliases = config('seiger.settings.sSeo.product_attribute_aliases', []);
+            if (is_string($configuredAliases)) {
+                $configuredAliases = array_map('trim', explode(',', $configuredAliases));
             }
 
-            if (evo()->getConfig('check_sLang', false)) {
-                $langs = sLang::langConfig();
-            }
+            $configuredAliases = array_values(array_filter(array_map('strval', (array)$configuredAliases), static fn(string $v): bool => trim($v) !== ''));
+            if (!empty($configuredAliases)) {
+                $realAliases = sAttribute::query()
+                    ->active()
+                    ->whereIn('alias', $configuredAliases)
+                    ->pluck('alias')
+                    ->map(static fn($alias) => trim((string)$alias))
+                    ->filter()
+                    ->unique()
+                    ->values()
+                    ->all();
 
-            $editor = [];
-            foreach ($langs as $lang) {
-                foreach ($registereds as $registered) {
-                    $editor[] = $registered . '_' . $lang;
+                if (!empty($realAliases)) {
+                    $productPlaceholderMore .= ', ' . implode(', ', array_map(static fn(string $alias): string => '[*' . $alias . '*]', $realAliases));
                 }
             }
-
-            $codeEditor = $this->textEditor(implode(',', $editor), '500px', 'Codemirror');
-
-            return $this->view('templatesTab', array_merge($data, compact('data', 'langs', 'editor', 'codeEditor', 'productPlaceholderMore')));
-        } else {
-            return $this->view('templatesTab', $data);
         }
+
+        $editor = TemplateSettings::keys($langs, (bool)evo()->getConfig('check_sCommerce', false));
+
+        $codeEditor = $this->textEditor(implode(',', $editor), '500px', 'Codemirror');
+
+        return $this->view('templatesTab', array_merge($data, compact('data', 'langs', 'editor', 'codeEditor', 'productPlaceholderMore')));
     }
 
     /**
      * Update SEO templates in the system settings.
      *
-     * This method processes the POST request containing the template data. For each template,
-     * it checks if the key starts with 'sseo_' (indicating an SEO template setting). It then sanitizes
-     * the value, updates the corresponding setting in the database, and also updates the system configuration.
-     * After processing the templates, it clears the cache and redirects back with a success message.
+     * Checks manager capability and PRO, then validates the whole POST against
+     * the editor's exact keys and string values. Persistent updates commit as one
+     * batch; in-memory configuration and cache effects follow only after commit.
      *
      * @return \Illuminate\Http\RedirectResponse The response after updating the templates,
      *         including a redirect with a success message.
+     * @throws AccessDeniedHttpException Without global template access.
+     * @throws UnprocessableEntityHttpException For any invalid submitted field.
      */
     public function updateTemplates()
     {
-        $templates = request()->post();
-
-        foreach ($templates as $key => $value) {
-            if (str_starts_with($key, 'sseo_')) {
-                $value = removeSanitizeSeed($value);
+        if (!SeoTemplateAccess::allows(evo())) {
+            throw new AccessDeniedHttpException();
+        }
+        $keys = TemplateSettings::keys($this->templateLanguages(), (bool)evo()->getConfig('check_sCommerce', false));
+        try {
+            $templates = TemplateSettings::validate(request()->post(), $keys);
+        } catch (InvalidArgumentException $exception) {
+            throw new UnprocessableEntityHttpException(__('sSeo::global.templates_invalid'), $exception);
+        }
+        $templates = array_map(static fn (string $value): string => removeSanitizeSeed($value), $templates);
+        DB::transaction(static function () use ($templates): void {
+            foreach ($templates as $key => $value) {
                 DB::table('system_settings')->updateOrInsert(
                     ['setting_name' => $key],
                     ['setting_value' => $value]
                 );
-                evo()->setConfig($key, $value);
             }
+        });
+        foreach ($templates as $key => $value) {
+            evo()->setConfig($key, $value);
         }
 
         evo()->clearCache('full');
         return redirect()->back()->with('success', __('sSeo::global.success_updated'));
+    }
+
+    /**
+     * Obtain languages from the server-side sLang adapter, never POST or query.
+     *
+     * GET and POST share normalized locales; without sLang only base is writable.
+     *
+     * @return list<string> Validated configured template languages.
+     * @since 1.4.0
+     */
+    protected function templateLanguages(): array
+    {
+        return TemplateSettings::languages(evo()->getConfig('check_sLang', false) ? sLang::langConfig() : ['base']);
     }
 
     /**

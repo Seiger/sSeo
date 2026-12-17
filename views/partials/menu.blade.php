@@ -16,7 +16,7 @@
                 <span x-show="open">@lang('sSeo::global.redirects')</span>
             </a>
         @endif
-        @if(evo()->getConfig('sseo_pro', false))
+        @if(\Seiger\sSeo\Support\SeoTemplateAccess::allows(evo()))
             <a href="{{sSeo::route('sSeo.templates')}}" @class(['s-nav-menu-item', 's-nav-menu-item--active' => 'sSeo.templates' == Route::currentRouteName()])>
                 @svg('tabler-file-text', 'w-6 h-6')
                 <span x-show="open">@lang('sSeo::global.templates')</span>

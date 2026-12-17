@@ -3,14 +3,17 @@
 use Illuminate\Support\Facades\Route;
 use Seiger\sSeo\Controllers\sSeoController;
 use Seiger\sSeo\Http\Middleware\ManageSeoFiles;
+use Seiger\sSeo\Http\Middleware\ManageSeoTemplates;
 
 Route::middleware('mgr')->prefix('sseo/')->name('sSeo.')->group(function () {
     Route::get('dashboard', [sSeoController::class, 'dashboard'])->name('dashboard');
     Route::get('redirects', [sSeoController::class, 'redirects'])->name('redirects');
     Route::post('aredirect', [sSeoController::class, 'addRedirect'])->name('aredirect');
     Route::delete('dredirect', [sSeoController::class, 'delRedirect'])->name('dredirect');
-    Route::get('templates', [sSeoController::class, 'templates'])->name('templates');
-    Route::post('templates', [sSeoController::class, 'updateTemplates'])->name('utemplates');
+    Route::middleware(ManageSeoTemplates::class)->group(function () {
+        Route::get('templates', [sSeoController::class, 'templates'])->name('templates');
+        Route::post('templates', [sSeoController::class, 'updateTemplates'])->name('utemplates');
+    });
     Route::middleware(ManageSeoFiles::class)->group(function () {
         Route::get('robots', [sSeoController::class, 'robots'])->name('robots');
         Route::post('robots', [sSeoController::class, 'updateRobots'])->name('urobots');

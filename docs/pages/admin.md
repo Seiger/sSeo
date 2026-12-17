@@ -21,9 +21,17 @@ sidebar_position: 4
 > Currently, the *(PRO)* version is only available if the website is developed by **[Seiger IT](https://seigerit.com/)**.
 
 Define fallback templates for meta **Title / Description / Keywords** per language and entity:
+
 - Documents (EVO Resources)
-- sCommerce **Categories** and **Products**
-- sArticles **Publications**
+- sCommerce **Categories** and **Products**, when sCommerce is enabled
+
+Opening and saving this global editor requires a manager login, manager access, **PRO**, and the separate `sseo.manage_templates` permission. The menu link is hidden without access; direct GET/POST requests return HTTP 403. `settings`, `sseo.manage_files`, and resource-edit permissions do not grant template access. This permission controls global fallback templates across all sites.
+
+Run the package migrations after updating. Migration `2026_12_17_000001_add_sseo_template_permission` registers **sSeo: manage global SEO templates** under **Seiger packages**. Only the standard Administrator role (ID `1`), if present, receives the initial grant; assign it explicitly to other trusted roles. Log out and log in again to refresh manager session permissions. Rerunning the migration preserves assignments and revocations. Rollback removes this capability and its grants, retaining file rights and the shared group.
+
+The writable keys are exactly `sseo_meta_{title|description|keywords}_{document|prodcat|product}_{language}` for the enabled types and configured languages. Without sLang, only `base` is accepted; with sLang, only its configured identifiers are accepted. Locale identifiers use ASCII letters/digits, hyphens or underscores, start with a letter and are limited to 19 characters by the CMS setting-name schema. Articles/custom resource types are outside this editor's current allowlist.
+
+Partial updates and empty strings are supported. Unknown keys/languages/types, nonstring values, invalid UTF-8 or an empty update reject the entire POST with HTTP 422 before any setting is written. SQL updates run in one transaction; configuration/cache changes follow a successful commit. Existing template syntax is preserved; the allowlist does not change snippet execution policy.
 
 Use placeholders like `[*pagetitle*]`, `[*longtitle*]`, `[(site_name)]`.
 ![Templates](/img/admin/templates.png)
