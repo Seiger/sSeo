@@ -128,7 +128,7 @@ SEO-редактори успадковують права редагуванн�
 ![Налаштування](/img/admin/configure.jpg)
 
 ### Канонізація URL
-sSeo робить 301-перенаправлення на канонічну URL-адресу (протокол, WWW, шлях у нижньому регістрі, одинарні слеші, суфікс дружніх URL) лише для запитів `GET` і `HEAD`. Запити `POST`, `PUT`, `PATCH`, `DELETE` та інші методи ніколи не перенаправляються, бо 301 перетворює їх на `GET` без тіла.
+sSeo робить 301-перенаправлення на канонічну URL-адресу (протокол, WWW, одинарні слеші, суфікс дружніх URL) лише для запитів `GET` і `HEAD`. Регістр CMS-шляху за замовчуванням зберігається. Запити `POST`, `PUT`, `PATCH`, `DELETE` та інші методи ніколи не перенаправляються, бо 301 перетворює їх на `GET` без тіла.
 
 Канонічні redirect потребують довіреного origin. Задай канонічні HTTP(S) origins у `core/custom/config/seiger/settings/sSeo.php`:
 
@@ -156,14 +156,26 @@ Request::setTrustedProxies(['192.0.2.10'], Request::HEADER_X_FORWARDED_PROTO);
 "redirect_skip_prefixes" => ["mcp", "webhooks"],
 ```
 
-### Посилання з токенами, чутливими до регістру
+### Custom routes і чутливі до регістру URL
 
-sSeo зберігає шлях і рядок запиту без змін для зареєстрованих маршрутів із параметром `{token}` або `{token?}`, а також для `/payment-callback` і всіх вкладених шляхів. Наприклад, для маршруту `gift-card/{token}` адреса `/gift-card/AbC123` зберігає регістр і не отримує суфікса. Правила протоколу та WWW діють і далі.
+sSeo зберігає повні raw path і query для будь-якого відповідного зареєстрованого **non-fallback custom route**, незалежно від імен параметрів: static routes, `{sku}`, `{code}`, `{token}`, optional і constrained parameters мають одну policy. Наприклад, `items/{sku}` зберігає `/items/AbC123` без додавання suffix. Повторні query fields, encoded values, tracking parameters і текст `index.php` залишаються незміненими. Правила протоколу та WWW діють і далі: до довіреного canonical origin додається початковий URI без перебудови.
 
-Для інших назв параметрів або маршрутів, зареєстрованих після `OnLoadSettings`, додайте префікси відносно кореня сайту в тому самому файлі конфігурації. Якщо сайт встановлено в `/shop/`, наведене налаштування охоплює `/shop/partner/return/AbC123`.
+Route probe використовує поточну звичайну чи cached collection, враховує method/domain/scheme constraints і виключає fallback CMS parser. Перевіряються original та canonical origins без route dispatch, запуску middleware, binding shared request чи зміни зареєстрованих route parameters. Base встановлення знімається лише як точний prefix для matching; raw case, escapes і подвійні слеші не нормалізуються для штучного route match. Для unmatched/fallback document paths наявні suffix/slash/tracking rules продовжують діяти.
+
+`/payment-callback` і вкладені шляхи зберігаються навіть без router. Routes, зареєстровані після `OnLoadSettings`, неможливо побачити в цій ранішій події; для таких endpoints додай site-relative prefixes у тому самому server config. Якщо сайт встановлено в `/shop/`, приклад охоплює `/shop/partner/return/AbC123`:
 
 ```php
 "redirect_preserve_prefixes" => ["partner/return"],
 ```
 
-Префікс збігається за цілими сегментами шляху. Запис у `redirect_skip_prefixes` має пріоритет і вимикає всі канонічні перенаправлення. Якщо браузер або проксі закешував старе перенаправлення 301, видаліть цей запис із кешу та відкрийте початкове посилання. Сервер не може відновити регістр токена зі зміненої адреси.
+Prefix збігається за цілими сегментами. Запис у `redirect_skip_prefixes` має пріоритет і вимикає всі canonical redirects. Якщо браузер або proxy закешував старе 301, очисти відповідний запис і повторно відкрий початкове посилання. Сервер не відновлює регістр токена з уже зміненого URL.
+
+### Явне ввімкнення старого CMS lowercasing
+
+Новий `force_lowercase` за замовчуванням **false**. Mixed-case aliases на зразок `/ExampleBrand.html` зберігають регістр; канонічний URI більше не перенаправляється лише заради lowercase. Для навмисного повернення попередньої policy в простір CMS documents задай native PHP boolean `true`:
+
+```php
+"force_lowercase" => true,
+```
+
+Лише native `true` вмикає опцію; integers, strings та інші значення її не вмикають. Відповідні custom routes та explicit preserve-prefixes залишаються незмінними й при ввімкненій опції. Opt-in виконує попереднє перетворення path без перевірки CMS alias identity, існування цілі чи database collation; використовуй його лише за вже встановленої lowercase policy aliases сайту. Власна поведінка CMS routing і canonical meta generation не змінювалася. Це server configuration поза manager configure POST fields; наявний writer зберігає ключ. Міграція БД не потрібна.

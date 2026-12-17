@@ -128,7 +128,7 @@ Toggle functions: WWW control, redirection, sitemap creation, GET name for pagin
 ![Configure](/img/admin/configure.jpg)
 
 ### URL canonicalization
-sSeo sends a 301 to the canonical URL (protocol, WWW, lowercase path, single slashes, friendly URL suffix) only for `GET` and `HEAD` requests. `POST`, `PUT`, `PATCH`, `DELETE` and other methods are never redirected, because a 301 turns them into a `GET` without a body.
+sSeo sends a 301 to the canonical URL (protocol, WWW, single slashes, friendly URL suffix) only for `GET` and `HEAD` requests. CMS path case is preserved by default. `POST`, `PUT`, `PATCH`, `DELETE` and other methods are never redirected, because a 301 turns them into a `GET` without a body.
 
 Canonical redirects require a trusted origin. Configure canonical HTTP(S) origins in `core/custom/config/seiger/settings/sSeo.php`:
 
@@ -156,14 +156,26 @@ Paths under `/api` and the sApi prefix (`SAPI_BASE_PATH`) are skipped. Add other
 "redirect_skip_prefixes" => ["mcp", "webhooks"],
 ```
 
-### Links with case-sensitive tokens
+### Custom routes and case-sensitive URLs
 
-sSeo preserves the complete path and query string for registered routes with a `{token}` or `{token?}` parameter and for `/payment-callback` and its descendants. For example, `/gift-card/AbC123` keeps its case and receives no suffix when the route is `gift-card/{token}`. Protocol and WWW settings still apply.
+sSeo preserves the complete raw path and query for any matching registered **non-fallback custom route**, regardless of parameter names: static routes, `{sku}`, `{code}`, `{token}` and optional/constrained parameters follow the same policy. For example, `items/{sku}` keeps `/items/AbC123` without a suffix. Repeated query fields, encoded values, tracking parameters and `index.php` text remain unchanged. Protocol and WWW redirects still apply, with the original URI attached verbatim to the trusted canonical origin.
 
-For routes with other parameter names or routes registered after `OnLoadSettings`, add site-relative prefixes to the same configuration file. On a site installed under `/shop/`, this example covers `/shop/partner/return/AbC123`.
+Route probing uses the current regular or cached route collection, respects method/domain/scheme constraints and excludes the CMS parser fallback. It checks the original and canonical origins without dispatching routes, running middleware, binding a shared request or changing registered route parameters. The installation base is removed only as an exact prefix for matching; raw path case, escapes and duplicate slashes are not normalized to manufacture a route match. For unmatched/fallback document paths, existing suffix/slash/tracking rules continue to apply.
+
+`/payment-callback` and its descendants remain preserved even without a router. Routes registered after `OnLoadSettings` cannot be discovered at that earlier point; use site-relative prefixes in the same server configuration file for those endpoints. On an installation under `/shop/`, this example covers `/shop/partner/return/AbC123`:
 
 ```php
 "redirect_preserve_prefixes" => ["partner/return"],
 ```
 
-Each prefix matches whole path segments. An entry in `redirect_skip_prefixes` takes precedence and skips all canonical redirects. If a browser or proxy cached an older 301, clear that entry and retry the original link. The server cannot recover the token's case from the redirected URL.
+Each prefix matches whole path segments. An entry in `redirect_skip_prefixes` takes precedence and skips all canonical redirects. If a browser or proxy cached an older 301, clear that entry and retry the original link. The server cannot recover a token's original case from an already-lowercased URL.
+
+### Optional legacy CMS lowercasing
+
+The new `force_lowercase` option defaults to **false**. Mixed-case aliases such as `/ExampleBrand.html` keep their case; a canonical URI no longer receives a lowercase-only redirect. To deliberately restore the legacy policy for paths handled as CMS documents, configure native PHP boolean `true`:
+
+```php
+"force_lowercase" => true,
+```
+
+Only native `true` enables it; integers, strings and other values do not. Matching custom routes and explicit preserve-prefixes remain opaque even when enabled. The opt-in performs the previous path transform without checking CMS alias identity, target existence or database collation; enable it only when the site's alias policy is already lowercase. CMS routing and canonical meta generation have their own behavior and are unchanged. This option is server configuration, outside the manager configure POST fields; existing saves preserve it. No database migration is required.

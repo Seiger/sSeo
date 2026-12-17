@@ -9,6 +9,8 @@
     "redirect_skip_prefixes" => [],
     "redirect_preserve_prefixes" => [],
     "redirect_trusted_origins" => [],
+    // Legacy CMS path policy only; matched custom routes always preserve their URI.
+    "force_lowercase" => false,
     "generate_sitemap" => 1,
     // Empty selects defined CMS base/storage directories; a nonempty list replaces them.
     "sitemap_allowed_directories" => [],

@@ -38,6 +38,7 @@ if (PHP_SAPI === 'cli-server') {
     $container->instance('config', new Illuminate\Config\Repository([
         'seiger' => ['settings' => ['sSeo' => [
             'manage_www' => (int)($_SERVER['HTTP_X_WWW'] ?? 0),
+            'force_lowercase' => ($_SERVER['HTTP_X_FORCE_LOWERCASE'] ?? '') === '1',
             'redirect_skip_prefixes' => ['mcp'],
             'redirect_preserve_prefixes' => ['/partner/return/'],
         ]]],
@@ -113,17 +114,14 @@ try {
     $cases = [
         ['/', '//?q=a//b', 'http://site.test/?q=a//b'],
         ['.html', '//?q=a//b', 'http://site.test/?q=a//b'],
-        ['/', '/About//us?next=https://site.test/page', 'http://site.test/about/us/?next=https://site.test/page'],
-        ['.html', '/About//us?next=https://site.test/page', 'http://site.test/about/us.html?next=https://site.test/page'],
-        ['.html', '/Catalog?token=AbC+index.php%2F&SRSltid=xyz&x=1&x=2', 'http://site.test/catalog.html?token=AbC+index.php%2F&x=1&x=2'],
-        ['.html', '/product/Metal', 'http://site.test/product/metal.html'],
-        ['.html', '/gift-card/Help', 'http://site.test/gift-card/help.html'],
-        ['.html', '/preview/AbC123', 'http://site.test/preview/abc123.html'],
-        ['.html', '/voucher/AbC123', 'http://site.test/voucher/abc123.html'],
-        ['.html', '/post-only/ABC', 'http://site.test/post-only/abc.html'],
-        ['.html', '/t/Not-A-Token', 'http://site.test/t/not-a-token.html'],
-        ['.html', '/partner/returns/ABC', 'http://site.test/partner/returns/abc.html'],
-        ['.html', '/payment-callbacks/ABC', 'http://site.test/payment-callbacks/abc.html'],
+        ['/', '/About//us?next=https://site.test/page', 'http://site.test/About/us/?next=https://site.test/page'],
+        ['.html', '/About//us?next=https://site.test/page', 'http://site.test/About/us.html?next=https://site.test/page'],
+        ['.html', '/Catalog?token=AbC+index.php%2F&SRSltid=xyz&x=1&x=2', 'http://site.test/Catalog.html?token=AbC+index.php%2F&x=1&x=2'],
+        ['.html', '/voucher/AbC123', 'http://site.test/voucher/AbC123.html'],
+        ['.html', '/post-only/ABC', 'http://site.test/post-only/ABC.html'],
+        ['.html', '/t/Not-A-Token', 'http://site.test/t/Not-A-Token.html'],
+        ['.html', '/partner/returns/ABC', 'http://site.test/partner/returns/ABC.html'],
+        ['.html', '/payment-callbacks/ABC', 'http://site.test/payment-callbacks/ABC.html'],
     ];
     foreach ($cases as [$suffix, $target, $expected]) {
         [$status, $location] = fetch($port, $target, $suffix);
@@ -136,9 +134,14 @@ try {
             throw new RuntimeException("Canonical URL {$canonical} with suffix {$suffix} redirected again: {$status} {$location}");
         }
     }
+    [$status, $location] = fetch($port, '/MixedAlias', '.html', 'GET', ['X-Force-Lowercase' => '1']);
+    if ($status !== 301 || $location !== 'http://site.test/mixedalias.html') {
+        throw new RuntimeException("Explicit lowercase opt-in failed: {$status} {$location}");
+    }
     $query = '?token=AbC%2F+index.php&x=1&x=2&srsltid=keep&next=https://site.test/A';
     $targets = [
         '/t/AbC123', '/gift-card/AbC123', '/gift-card/A%2BB', '/pay/AbC123', '/pay/lowercase',
+        '/product/Metal', '/gift-card/Help', '/preview/AbC123',
         '/payment-callback', '/payment-callback/Stripe/AbC123', '/partner/return/AbC123',
     ];
     $checks = 0;

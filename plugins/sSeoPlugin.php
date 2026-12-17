@@ -164,6 +164,7 @@ $sseoResourceFields = static function (string $prefix = 'seo.', string $tab = 's
  * Canonicalize safe frontend navigations only within a registered trusted origin.
  *
  * Proxy trust belongs to HttpFoundation; missing/unknown origins skip this redirect.
+ * Custom-route URI data stays opaque. CMS path lowercasing requires explicit opt-in.
  */
 Event::listen('evolution.OnLoadSettings', function($params) {
     if (!IN_MANAGER_MODE) {
@@ -221,7 +222,7 @@ Event::listen('evolution.OnLoadSettings', function($params) {
         if (!$preserveUri) {
             [$path, $query] = array_pad(explode('?', $requestUri, 2), 2, null);
             $path = RedirectGuard::collapseSlashes($path);
-            if (preg_match('/[A-Z]/', $path)) {
+            if (config('seiger.settings.sSeo.force_lowercase', false) === true && preg_match('/[A-Z]/', $path)) {
                 $path = Str::lower($path);
             }
 

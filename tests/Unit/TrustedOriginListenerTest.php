@@ -108,14 +108,14 @@ class TrustedOriginListenerTest extends TestCase
     public static function allowedRedirects(): array
     {
         return [
-            'path' => [[], [], 'http://example.test/shop/page.html'],
-            'case and default port' => [['HTTP_HOST' => 'EXAMPLE.TEST:80'], [], 'http://example.test/shop/page.html'],
-            'explicit TLS canonical' => [[], ['seiger.settings.sSeo.redirect_trusted_origins' => ['https://example.test']], 'https://example.test/shop/page.html'],
-            'www' => [[], ['seiger.settings.sSeo.manage_www' => 2], 'http://www.example.test/shop/page.html'],
-            'query fidelity' => [['REQUEST_URI' => '/shop/Page?token=AbC%2F+X&x=1&x=2&srsltid=remove'], [], 'http://example.test/shop/page.html?token=AbC%2F+X&x=1&x=2'],
-            'double slash path' => [['REQUEST_URI' => '//shop//Page'], [], 'http://example.test/shop/page.html'],
-            'HEAD' => [['REQUEST_METHOD' => 'HEAD'], [], 'http://example.test/shop/page.html'],
-            'encoded header data is query text' => [['REQUEST_URI' => '/shop/Page?x=%0d%0aLocation%3Aevil'], [], 'http://example.test/shop/page.html?x=%0d%0aLocation%3Aevil'],
+            'path' => [[], [], 'http://example.test/shop/Page.html'],
+            'case and default port' => [['HTTP_HOST' => 'EXAMPLE.TEST:80'], [], 'http://example.test/shop/Page.html'],
+            'explicit TLS canonical' => [[], ['seiger.settings.sSeo.redirect_trusted_origins' => ['https://example.test']], 'https://example.test/shop/Page.html'],
+            'www' => [[], ['seiger.settings.sSeo.manage_www' => 2], 'http://www.example.test/shop/Page.html'],
+            'query fidelity' => [['REQUEST_URI' => '/shop/Page?token=AbC%2F+X&x=1&x=2&srsltid=remove'], [], 'http://example.test/shop/Page.html?token=AbC%2F+X&x=1&x=2'],
+            'double slash path' => [['REQUEST_URI' => '//shop//Page'], [], 'http://example.test/shop/Page.html'],
+            'HEAD' => [['REQUEST_METHOD' => 'HEAD'], [], 'http://example.test/shop/Page.html'],
+            'encoded header data is query text' => [['REQUEST_URI' => '/shop/Page?x=%0d%0aLocation%3Aevil'], [], 'http://example.test/shop/Page.html?x=%0d%0aLocation%3Aevil'],
         ];
     }
 

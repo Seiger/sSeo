@@ -60,13 +60,19 @@ class RedirectGuard
     }
 
     /**
-     * Keep opaque route data intact while still allowing protocol and WWW redirects.
+     * Keep custom-route path/query intact while still allowing protocol and WWW redirects.
      *
      * OnLoadSettings precedes binding the CMS request. Check both hosts when
-     * redirecting, without dispatching routes or binding shared route parameters.
+     * redirecting, without dispatch, middleware, request binding or mutation of the
+     * registered Route instances. Fallback routes remain owned by the CMS parser.
      *
-     * @param list<array{string, string}> $origins Original and canonical scheme/host pairs.
+     * @param string $method Request method used for route selection.
+     * @param string $requestUri Raw path/query to preserve, without URL reconstruction.
+     * @param string $baseUrl Installation path stripped only as an exact raw prefix.
+     * @param list<array{string, string}> $origins Trusted original/canonical scheme and authority pairs.
      * @param array<int, mixed> $prefixes Additional site-relative paths to preserve.
+     * @param RouteCollectionInterface|null $routes Currently registered routes, including cached collections.
+     * @return bool Whether path and query must remain byte-for-byte unchanged.
      * @since 1.4.0
      */
     public static function preserveUri(
@@ -82,27 +88,37 @@ class RedirectGuard
             return true;
         }
 
-        $candidates = $routes?->get($method) ?? [];
-        $isToken = static fn ($route): bool => !$route->isFallback
-            && (str_contains($route->uri(), '{token}') || str_contains($route->uri(), '{token?}'));
-        if (!array_any($candidates, $isToken)) {
+        $path = explode('?', $requestUri, 2)[0];
+        if ($path === '' || !str_starts_with($path, '/')) {
             return false;
         }
-
+        $base = '/' . trim($baseUrl, '/');
+        if ($base !== '/') {
+            if ($path === $base) {
+                $path = '/';
+            } elseif (str_starts_with($path, $base . '/')) {
+                $path = substr($path, strlen($base));
+            }
+        }
+        $candidates = $routes?->get(strtoupper(trim($method))) ?? [];
         foreach ($origins as [$scheme, $host]) {
             $request = new Request(server: [
-                'REQUEST_METHOD' => $method,
-                'REQUEST_URI' => '/' . $relative,
+                'REQUEST_METHOD' => strtoupper(trim($method)),
+                'REQUEST_URI' => $path,
                 'HTTP_HOST' => $host,
                 'HTTPS' => $scheme === 'https' ? 'on' : 'off',
             ]);
-            // A specific page registered before a wildcard still owns its URL.
-            $matched = array_find($candidates, static fn ($route) => !$route->isFallback && $route->matches($request));
-            if ($matched && $isToken($matched)) {
-                return true;
+            foreach ($candidates as $route) {
+                if ($route->isFallback) {
+                    continue;
+                }
+                // Route::matches lazily compiles; do that on a clone, never shared state.
+                $candidate = clone $route;
+                if ($candidate->matches($request)) {
+                    return true;
+                }
             }
         }
-
         return false;
     }
 
