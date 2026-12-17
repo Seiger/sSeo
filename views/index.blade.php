@@ -65,11 +65,11 @@
     <script>
         document.addEventListener("DOMContentLoaded", function () {
             @if(session('success'))
-            alertify.success("{{session('success')}}", 10);
+            alertify.success(window.sSeo.escapeHtml({!!\Illuminate\Support\Js::encode(session('success'))!!}), 10);
             @endif
 
             @if(session('error'))
-            alertify.error("{{session('error')}}", 10);
+            alertify.error(window.sSeo.escapeHtml({!!\Illuminate\Support\Js::encode(session('error'))!!}), 10);
             @endif
         });
     </script>

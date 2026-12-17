@@ -1,6 +1,18 @@
 window.sSeo = window.sSeo || {};
 
 /**
+ * Encode notification text for APIs that interpret their message as HTML.
+ *
+ * @param {unknown} value Message value; null and undefined display as empty text.
+ * @returns {string} HTML-escaped text, including literal entity spellings.
+ * @since 1.4.0
+ */
+window.sSeo.escapeHtml = function escapeHtml(value) {
+    const entities = {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'};
+    return String(value ?? '').replace(/[&<>"']/g, character => entities[character]);
+};
+
+/**
  * Insert a stored URI as text into trusted confirmation markup.
  *
  * @param {string} template Translated manager HTML with a :uri placeholder.
@@ -9,8 +21,7 @@ window.sSeo = window.sSeo || {};
  * @since 1.4.0
  */
 window.sSeo.redirectDeleteMessage = function redirectDeleteMessage(template, uri) {
-    const entities = {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'};
-    const escapedUri = String(uri ?? '').replace(/[&<>"']/g, character => entities[character]);
+    const escapedUri = window.sSeo.escapeHtml(uri);
 
     // A callback keeps dollar replacement tokens in the URI literal.
     return template.replace(':uri', () => escapedUri);

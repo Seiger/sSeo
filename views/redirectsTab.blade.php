@@ -137,7 +137,7 @@
                                 tableBody.insertAdjacentHTML('afterbegin', response.html);
                                 window.sSeo.queueLucide();
                             } else {
-                                alertify.error(response.message);
+                                alertify.error(window.sSeo.escapeHtml(response.message));
                             }
 
                             window.parent.document.getElementById('mainloader')?.classList.remove('show');
@@ -181,7 +181,7 @@
                                 alertify.success("@lang('sSeo::global.redirect_deleted')");
                                 document.getElementById(id)?.remove();
                             } else {
-                                alertify.error(response.message);
+                                alertify.error(window.sSeo.escapeHtml(response.message));
                             }
 
                             window.parent.document.getElementById('mainloader')?.classList.remove('show');
