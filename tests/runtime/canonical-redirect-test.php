@@ -42,11 +42,19 @@ if (PHP_SAPI === 'cli-server') {
             'redirect_preserve_prefixes' => ['/partner/return/'],
         ]]],
     ]));
+    /** Supply fixed registered hosts, independently of the request's Host header. */
     $GLOBALS['seoFixture'] = new class($_SERVER['HTTP_X_SUFFIX']) {
         private string $suffix;
         public function __construct(string $suffix) { $this->suffix = $suffix; }
+        /**
+         * Return controlled site settings, including the canonicalization allowlist.
+         *
+         * @param string $key CMS setting name.
+         * @param mixed $default Fallback for unconfigured settings.
+         * @return mixed Fixture configuration value, without a CMS lookup.
+         */
         public function getConfig($key, $default = null) {
-            return ['server_protocol' => $_SERVER['HTTP_X_PROTOCOL'] ?? 'http', 'friendly_urls' => 1, 'friendly_url_suffix' => $this->suffix][$key] ?? $default;
+            return ['valid_hostnames' => 'site.test,winter.test', 'server_protocol' => $_SERVER['HTTP_X_PROTOCOL'] ?? 'http', 'friendly_urls' => 1, 'friendly_url_suffix' => $this->suffix][$key] ?? $default;
         }
     };
     $dispatcher = new Illuminate\Events\Dispatcher($container);

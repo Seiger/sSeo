@@ -55,6 +55,26 @@ Toggle functions: WWW control, redirection, sitemap creation, GET name for pagin
 ### URL canonicalization
 sSeo sends a 301 to the canonical URL (protocol, WWW, lowercase path, single slashes, friendly URL suffix) only for `GET` and `HEAD` requests. `POST`, `PUT`, `PATCH`, `DELETE` and other methods are never redirected, because a 301 turns them into a `GET` without a body.
 
+Canonical redirects require a trusted origin. Configure canonical HTTP(S) origins in `core/custom/config/seiger/settings/sSeo.php`:
+
+```php
+"redirect_trusted_origins" => ["https://example.test", "https://shop.example.test:8443"],
+```
+
+A nonempty list replaces automatic sources, and its schemes select the canonical protocol. List one canonical origin per authority; paths, credentials, query strings, fragments and wildcards are rejected. The existing WWW setting permits the corresponding www/non-www spelling of each registered DNS host; it leaves IP literals unchanged. Custom ports must match; standard ports are normalized. Hostnames are case-insensitive; IDNs normalize to punycode when IDNA support is available. Trailing-dot hosts are rejected.
+
+With an empty list, sSeo uses the CMS `valid_hostnames` registration (`EVO_SITE_HOSTNAMES`) and active persisted sMultisite domains, combined with the configured `server_protocol`. It never infers trust from `site_url`, `EVO_SITE_URL` or the incoming Host. **Without registered domains, or for an unknown Host, sSeo skips canonical redirects.** Existing installations without a domain registration need to add one to retain path/WWW/protocol canonicalization. This policy does not itself reject the HTTP request or change manually saved redirects or meta canonical URLs.
+
+Proxy information comes from HttpFoundation's trusted proxy IPs and header mask, configured **before `OnLoadSettings`**. sSeo does not trust forwarded headers by default or change the application's proxy configuration. For TLS termination that preserves the public Host, an application bootstrap may configure:
+
+```php
+use Symfony\Component\HttpFoundation\Request;
+
+Request::setTrustedProxies(['192.0.2.10'], Request::HEADER_X_FORWARDED_PROTO);
+```
+
+Use the actual proxy IP/range and only headers the proxy overwrites. Forwarded host/port are used only if the application's mask also trusts them; the resulting origin still needs to match the registrations above. Unknown or conflicting forwarded origins skip canonicalization.
+
 Paths under `/api` and the sApi prefix (`SAPI_BASE_PATH`) are skipped. Add other endpoint prefixes with `redirect_skip_prefixes` in `core/custom/config/seiger/settings/sSeo.php`:
 
 ```php

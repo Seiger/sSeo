@@ -13,6 +13,7 @@ use Seiger\sSeo\Models\sSeoModel as sSeoModel;
 use Seiger\sSeo\Support\FieldExtensions;
 use Seiger\sSeo\Support\RedirectGuard;
 use Seiger\sSeo\Support\ResourceSeoAccess;
+use Seiger\sSeo\Support\TrustedOrigin;
 
 $sseoResourceDefaults = static fn (): array => [
     'robots' => '',
@@ -160,7 +161,9 @@ $sseoResourceFields = static function (string $prefix = 'seo.', string $tab = 's
 };
 
 /**
- * Correct url formatting
+ * Canonicalize safe frontend navigations only within a registered trusted origin.
+ *
+ * Proxy trust belongs to HttpFoundation; missing/unknown origins skip this redirect.
  */
 Event::listen('evolution.OnLoadSettings', function($params) {
     if (!IN_MANAGER_MODE) {
@@ -189,48 +192,22 @@ Event::listen('evolution.OnLoadSettings', function($params) {
             return;
         }
 
-        $redirect = false;
-        // Check protocol
-        $requestProtocol = $_SERVER['HTTP_X_FORWARDED_PROTO'] ?? $_SERVER['REQUEST_SCHEME'] ?? '';
-        $requestProtocol = trim(explode(',', (string)$requestProtocol)[0] ?? '');
-        if ($requestProtocol === '') {
-            $requestProtocol = (
-                (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ||
-                (string)($_SERVER['SERVER_PORT'] ?? '') === '443'
-            ) ? 'https' : 'http';
+        $origin = TrustedOrigin::resolve(
+            $_SERVER,
+            TrustedOrigin::configured(evo()->getConfig(...), config('seiger.settings.sSeo.redirect_trusted_origins', [])),
+            (int)config('seiger.settings.sSeo.manage_www', 0)
+        );
+        if ($origin === null) {
+            return;
         }
-
-        $url = $requestProtocol;
-        if ($url != evo()->getConfig('server_protocol')) {
-            $redirect = true;
-            $url = evo()->getConfig('server_protocol', 'http');
-        }
-        $url .= '://';
-
-        // Check www
-        $domen = $_SERVER['HTTP_HOST'];
-        if (config('seiger.settings.sSeo.manage_www', 0) > 0) {
-            if (str_starts_with($domen, 'www.')) {
-                if (config('seiger.settings.sSeo.manage_www', 0) == 1) {
-                    $domen = substr($domen, 4);
-                    $redirect = true;
-                }
-            } else {
-                if (config('seiger.settings.sSeo.manage_www', 0) == 2) {
-                    $domen = 'www.' . $domen;
-                    $redirect = true;
-                }
-            }
-        }
-
-        // Check domen
-        $url .= $domen;
+        $redirect = $origin['redirect'];
+        $url = $origin['origin'];
 
         $requestUri = $_SERVER['REQUEST_URI'];
 
-        $origins = [[$requestProtocol, $_SERVER['HTTP_HOST']]];
+        $origins = [[$origin['request_scheme'], $origin['request_authority']]];
         if ($redirect) {
-            $origins[] = [evo()->getConfig('server_protocol', 'http'), $domen];
+            $origins[] = [$origin['scheme'], $origin['authority']];
         }
         $preserveUri = RedirectGuard::preserveUri(
             strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET'),
