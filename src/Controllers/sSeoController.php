@@ -23,9 +23,10 @@ use Seiger\sSeo\Support\Sitemaper;
 use View;
 
 /**
- * Show tabs with custom system settings
+ * Serve manager SEO views and persist settings, redirect rules, and site files.
  *
- * @return \Illuminate\View\View
+ * Manager routes supply access middleware; CMS save events also use the sitemap
+ * generation methods without rendering a manager view.
  */
 class sSeoController
 {
@@ -799,11 +800,20 @@ class sSeoController
         return $out;
     }
 
+    /**
+     * Encode a literal string for the generated PHP settings array.
+     *
+     * Used for setting names, nested array keys, and string values. Dollar signs
+     * must stay literal when the double-quoted PHP string is later required.
+     *
+     * @param string $value Unencoded configuration data.
+     * @return string A double-quoted PHP string literal.
+     */
     protected function dumpString(string $value): string
     {
         $value = str_replace(
-            ["\\", "\"", "\r", "\n", "\t"],
-            ["\\\\", "\\\"", "\\r", "\\n", "\\t"],
+            ["\\", "\"", '$', "\r", "\n", "\t"],
+            ["\\\\", "\\\"", '\\$', "\\r", "\\n", "\\t"],
             $value
         );
         return '"' . $value . '"';
