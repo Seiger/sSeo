@@ -50,6 +50,18 @@ A limit raises `SitemapLimitExceeded` (its `limit` names the setting); incomplet
 XMLReader parse errors become explicit read failures through scoped libxml error handling; PHP error reporting and PHPUnit diagnostics are not filtered. The fallback remains a simplified XML reader and rejects visibly incomplete supported elements; it is not a general XML validator. Source content freshness still depends on normal CMS cache invalidation, and gzip/source validation does not make every malformed-input case equivalent across parsers.
 
 
+### Sitemap XML fields
+
+The sitemap writer declares UTF-8 and XML-encodes every emitted field with explicit XML 1.0 rules. Input is raw text: existing entity-looking text such as `&amp;` remains literal after XML parsing. Invalid UTF-8 or forbidden XML characters in a required `loc` skip that entry; malformed rows and non-string locations are also skipped. Existing root trailing-slash normalization and first-entry deduplication remain. This does not add URL origin validation or percent-encode URLs.
+
+Optional metadata is checked independently. Invalid or missing values omit only that element, retaining the URL and other valid metadata:
+
+- `lastmod`: a real `YYYY-MM-DD` date, or `YYYY-MM-DDTHH:MM:SS[.fraction](Z|±HH:MM)`. Years are 0001–9999; timestamps require seconds and a timezone, ordinary time ranges and an offset no larger than ±14:00. Impossible dates, rollover times, leap seconds and relative date phrases are omitted. Valid strings are preserved; the writer does not invent a generation date.
+- `changefreq`: exactly `always`, `hourly`, `daily`, `weekly`, `monthly`, `yearly` or `never`, in lowercase.
+- `priority`: an unsigned decimal string in `[0,1]`, native integer `0`/`1`, or a finite float in that range. Decimal strings retain their precision; string signs, whitespace, comma decimals and exponent notation are rejected. Small native floats are expanded to decimal notation without rounding to zero. No fallback priority is inserted by the writer.
+
+See the [Sitemap protocol](https://www.sitemaps.org/protocol.html). The timestamp and decimal lexical forms above describe this writer's accepted profile. Current generators still format their source dates through Carbon before this boundary; database validation, producer date parsing, filesystem write errors/atomicity and sitemap size limits remain separate concerns. No database migration is required.
+
 ## Redirects
 
 Listing, adding and deleting redirect rules requires a manager login, manager access, and the separate `sseo.manage_redirects` permission. Without it, the menu link is hidden and direct GET/POST/DELETE requests return HTTP 403 before record queries, writes or cache clearing. PRO, CMS `settings`, `sseo.manage_settings`, file/template permissions, resource-edit rights or an administrator role number do not replace this capability check. The existing `redirects_enabled` flag also controls menu visibility; the new permission does not enable frontend redirects.

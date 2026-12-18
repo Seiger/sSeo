@@ -31,6 +31,7 @@ use Seiger\sSeo\Support\TemplateSettings;
 use Seiger\sSeo\Support\ResourceSeoAccess;
 use Seiger\sSeo\Support\Sitemaper;
 use Seiger\sSeo\Support\SitemapReadException;
+use Seiger\sSeo\Support\SitemapXml;
 use Seiger\sSeo\Support\SitemapLimitExceeded;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\HttpKernel\Exception\UnprocessableEntityHttpException;
@@ -1208,14 +1209,15 @@ class sSeoController
     }
 
     /**
-     * Write the sitemap to a file.
+     * Write a UTF-8 sitemap with validated optional metadata and XML text encoding.
      *
-     * This method generates an XML structure for the sitemap and writes the content to a file.
-     * It loops through all provided URLs and includes their metadata such as `loc`, `lastmod`,
-     * `changefreq`, and `priority` in the XML file.
+     * Invalid/missing optional fields are omitted independently. Malformed entries
+     * and non-string or invalid UTF-8/XML loc values are skipped before coercion.
+     * Existing loc normalization and first-entry deduplication remain in effect.
+     * File transport retains its existing contract; this is not an atomic writer.
      *
      * @param string $file The path where the sitemap file will be saved.
-     * @param array $urls An array of URLs to be included in the sitemap, each containing `loc`, `lastmod`, `changefreq`, and `priority`.
+     * @param array<array-key, mixed> $urls Raw entries; valid rows have loc and optional lastmod/changefreq/priority.
      * @return void
      */
     public function writeSitemap(string $file, array $urls): void
@@ -1227,18 +1229,18 @@ class sSeoController
         // Loop through each URL and add it to the sitemap
         $seen = [];
         foreach ($urls as $url) {
-            $loc = $this->normalizeSitemapLoc((string)($url['loc'] ?? ''));
+            if (!is_array($url) || !SitemapXml::isText($url['loc'] ?? null)) {
+                continue;
+            }
+            $loc = $this->normalizeSitemapLoc($url['loc']);
             if ($loc === '' || isset($seen[$loc])) {
                 continue;
             }
-            $seen[$loc] = true;
-
-            $sitemap .= '    <url>' . PHP_EOL;
-            $sitemap .= '        <loc>' . htmlspecialchars($loc) . '</loc>' . PHP_EOL;
-            $sitemap .= '        <lastmod>' . $url['lastmod'] . '</lastmod>' . PHP_EOL;
-            $sitemap .= '        <changefreq>' . $url['changefreq'] . '</changefreq>' . PHP_EOL;
-            $sitemap .= '        <priority>' . $url['priority'] . '</priority>' . PHP_EOL;
-            $sitemap .= '    </url>' . PHP_EOL;
+            $entry = SitemapXml::entry(['loc' => $loc] + $url);
+            if ($entry !== null) {
+                $seen[$loc] = true;
+                $sitemap .= $entry;
+            }
         }
 
         // Close the XML structure
