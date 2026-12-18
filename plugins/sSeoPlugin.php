@@ -11,6 +11,7 @@ use Seiger\sSeo\Facades\sSeo;
 use Seiger\sSeo\Models\sRedirect;
 use Seiger\sSeo\Models\sSeoModel as sSeoModel;
 use Seiger\sSeo\Support\FieldExtensions;
+use Seiger\sSeo\Support\FrontendRedirect;
 use Seiger\sSeo\Support\RedirectGuard;
 use Seiger\sSeo\Support\ResourceSeoAccess;
 use Seiger\sSeo\Support\TrustedOrigin;
@@ -165,6 +166,7 @@ $sseoResourceFields = static function (string $prefix = 'seo.', string $tab = 's
  *
  * Proxy trust belongs to HttpFoundation; missing/unknown origins skip this redirect.
  * Custom-route URI data stays opaque. CMS path lowercasing requires explicit opt-in.
+ * The CMS owns session persistence, target guards and classic/worker termination.
  */
 Event::listen('evolution.OnLoadSettings', function($params) {
     if (!IN_MANAGER_MODE) {
@@ -249,9 +251,8 @@ Event::listen('evolution.OnLoadSettings', function($params) {
 
         // Check redirect
         if ($redirect) {
-            header("HTTP/1.1 301 Moved Permanently");
-            header("Location: " . $url);
-            die;
+            FrontendRedirect::send(evo(), $url, 301, (string)EVO_SITE_URL);
+            return;
         }
     }
 });
@@ -261,6 +262,8 @@ Event::listen('evolution.OnLoadSettings', function($params) {
  *
  * Legacy manager entry points can raise this event before the HTTP request is
  * bound. Leave their error response to the caller instead of resolving request.
+ * Stored redirects use the same CMS lifecycle as canonical redirects; file output
+ * below retains its separate legacy transport.
  */
 Event::listen('evolution.OnPageNotFound', function () {
     if (!app()->bound('request')) {
@@ -273,8 +276,8 @@ Event::listen('evolution.OnPageNotFound', function () {
         $redirect = sRedirect::whereIn('site_key', [$siteKey, 'all'])->where('old_url', $requestUri)->first();
 
         if ($redirect) {
-            header('Location: ' . $redirect->new_url, true, $redirect->type);
-            exit;
+            FrontendRedirect::send(evo(), (string)$redirect->new_url, (int)$redirect->type, (string)EVO_SITE_URL);
+            return;
         }
     }
 

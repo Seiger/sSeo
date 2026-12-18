@@ -63,6 +63,16 @@ XMLReader parse errors перетворюються на явні помилки
 - Перевірки на дублікати/порожні файли.
   ![Перенаправлення](/img/admin/redirects.jpg)
 
+### Відправлення redirects і lifecycle CMS
+
+Canonical redirects із `OnLoadSettings` і збережені правила з `OnPageNotFound` один раз передаються до `Core::sendRedirect()` через `FrontendRedirect`. Адаптер передає target без змін, використовує `REDIRECT_HEADER`, вимикає опційний лічильник спроб `err` і зберігає status (canonical `301`; звичайні збережені правила `301/302/307`). Додаткового відправлення response чи захисного `exit` немає. Пошук правил, права та рішення щодо canonical URL залишаються окремими від відправлення.
+
+У перевірених профілях Evolution **3.5.12 / 3.6.x** подія `OnLoadSettings` виконується під час ініціалізації Core, до прив'язування й dispatch request у `processRoutes()`. `invokeEvent()` збирає повернений response, а не відправляє його; повернення Laravel redirect або router response exception в цій точці не завершує early redirect. Штатний helper явно зберігає ініціалізовані session proxy/store та готує cookie до заголовків. Це штатний early-exit шлях Core; повна фаза повернення router middleware не виконується. Helper 3.5 завершує процес; у 3.6 він використовує `evo_exit()`, який у worker runtime завершує лише запит. Плагін залишає обидва механізми завершення ядру.
+
+Relative targets і targets того самого hostname використовують стандартну local-target перевірку. Інший hostname відносно `EVO_SITE_URL` (зокрема додавання/видалення `www`) вмикає явний external-target режим Core для довіреного canonical рішення або збереженого manager-правила. Ядро все одно валідує target і може відхилити старі значення, які раніше відправлялися через raw `header()`. У цих профілях external guard суворіший за local guard: наприклад, зовнішні protocol-relative URL і encoded control characters у зовнішніх URL відхиляються. Це також може вплинути на WWW canonicalization з opaque query. sSeo не переписує дані для обходу guard. Порожній target ядро не відправляє. Валідація target при збереженні та права окремих сайтів залишаються окремими задачами backlog.
+
+Ці версії Core все ще формують власний status line і не викликають окрему redirect observation/veto подію. Делегування централізує відправлення; воно не додає цих можливостей і не доводить історичну втрату session. Старі CMS patch versions можуть мати іншу поведінку session/guards і не входили до матриці. Native worker helpers, порядок session та відсутність продовження перевірено offline зі справжнім Core/session кодом і fixtures у пам'яті; production SAPI, proxy, browser cookie delivery та live worker server не запускалися. Міграція не потрібна.
+
 ## Шаблони Meta *(PRO)*
 > На даний момент версія *(PRO)* доступна лише за умови, що вебсайт розробляється компанією **[Seiger IT](https://seigerit.com/)**.
 

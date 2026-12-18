@@ -8,6 +8,7 @@ use RuntimeException;
 
 const IN_MANAGER_MODE = false;
 const EVO_BASE_URL = '/shop/';
+const EVO_SITE_URL = 'http://example.test/shop/';
 
 /**
  * Supply only inert configuration/container state to the real plugin listener.
@@ -20,14 +21,32 @@ final class Context
     public static ?Container $container = null;
     public static array $settings = [];
     public static array $headers = [];
+    public static array $redirects = [];
 }
 
 /**
- * Stop the listener after observing Location, before its production die statement.
+ * Stop the listener at the CMS redirect boundary without headers or termination.
  *
  * @since 1.4.0
  */
 final class RedirectObserved extends RuntimeException {}
+
+/**
+ * Capture exact Core::sendRedirect arguments and stand in for its terminal behavior.
+ *
+ * @param string $url Target passed by production code.
+ * @param int $attempts Loop-counter policy.
+ * @param string $type Core redirect transport.
+ * @param string|int $status Existing rule/canonical response code.
+ * @param bool $external Explicit core external-target mode.
+ * @return never Simulated successful terminal redirect.
+ * @since 1.4.0
+ */
+function observeRedirect(string $url, int $attempts, string $type, string|int $status, bool $external): never
+{
+    Context::$redirects[] = [$url, $attempts, $type, $status, $external];
+    throw new RedirectObserved($url);
+}
 
 /**
  * Resolve the controlled manager-free frontend fixture without CMS construction.

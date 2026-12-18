@@ -63,6 +63,16 @@ The permission is global across all sites, including all-site rules. Existing se
 - Check for duplicates/empty files.
 ![Redirects](/img/admin/redirects.jpg)
 
+### Redirect delivery and CMS lifecycle
+
+Canonical redirects from `OnLoadSettings` and stored rules from `OnPageNotFound` delegate once to `Core::sendRedirect()` through `FrontendRedirect`. The adapter passes the target unchanged, uses `REDIRECT_HEADER`, disables the optional `err` attempt counter, and retains the existing status (canonical `301`; ordinary stored rules `301/302/307`). It adds no response send or defensive `exit`. Rule lookup, permissions and canonical URL decisions remain separate from delivery.
+
+In the verified Evolution **3.5.12 / 3.6.x** profiles, `OnLoadSettings` runs during Core initialization, before `processRoutes()` binds and dispatches the request. `invokeEvent()` collects a returned response instead of sending it; returning a Laravel redirect or throwing a router response exception at that point does not complete an early redirect. The Core helper explicitly saves the initialized session proxy/store and prepares its cookie before emitting headers. This follows the Core early-exit path; it does not run the complete router middleware response phase. The 3.5 helper exits the process; 3.6 uses `evo_exit()`, which terminates only the request in its worker runtime. The plugin leaves both termination mechanisms to the Core.
+
+Relative and same-host targets use the default local-target guard. A hostname different from `EVO_SITE_URL` (including adding/removing `www`) selects the Core's explicit external-target mode for the trusted canonical decision or stored manager rule. The Core still validates the target and can reject old values previously emitted by raw `header()`. In these profiles, its external guard is stricter than its local guard: for example, protocol-relative external URLs and encoded control characters in external URLs are rejected. This can also affect WWW canonicalization of an otherwise opaque query. sSeo does not rewrite such data to bypass the guard. Empty targets are declined by the Core. Save-time target policy and site authorization remain separate backlog work.
+
+These Core versions still build their own status line and do not invoke a dedicated redirect observation/veto event. Delegation centralizes emission; it does not add those capabilities or prove historical session loss. Older CMS patch versions can have different session/guard behavior and were not covered by this matrix. Native worker helpers, session ordering and no continuation were tested offline with actual Core/session code and in-memory fixtures; production SAPI, proxy, browser cookie delivery and a live worker server were not exercised. No migration is required.
+
 ## Meta Templates *(PRO)*
 > Currently, the *(PRO)* version is only available if the website is developed by **[Seiger IT](https://seigerit.com/)**.
 

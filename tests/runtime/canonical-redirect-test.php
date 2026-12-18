@@ -33,6 +33,7 @@ require __DIR__ . '/bootstrap.php';
 if (PHP_SAPI === 'cli-server') {
     define('IN_MANAGER_MODE', false);
     define('EVO_BASE_URL', $_SERVER['HTTP_X_BASE'] ?? '/');
+    define('EVO_SITE_URL', 'http://site.test' . EVO_BASE_URL);
     $GLOBALS['seoApp'] = new Illuminate\Container\Container();
     $container = app();
     $container->instance('config', new Illuminate\Config\Repository([
@@ -44,7 +45,7 @@ if (PHP_SAPI === 'cli-server') {
         ]]],
     ]));
     /** Supply fixed registered hosts, independently of the request's Host header. */
-    $GLOBALS['seoFixture'] = new class($_SERVER['HTTP_X_SUFFIX']) {
+    $GLOBALS['seoFixture'] = new class($_SERVER['HTTP_X_SUFFIX']) extends \EvolutionCMS\Core {
         private string $suffix;
         public function __construct(string $suffix) { $this->suffix = $suffix; }
         /**
@@ -54,8 +55,25 @@ if (PHP_SAPI === 'cli-server') {
          * @param mixed $default Fallback for unconfigured settings.
          * @return mixed Fixture configuration value, without a CMS lookup.
          */
-        public function getConfig($key, $default = null) {
+        public function getConfig($key = '', $default = null) {
             return ['valid_hostnames' => 'site.test,winter.test', 'server_protocol' => $_SERVER['HTTP_X_PROTOCOL'] ?? 'http', 'friendly_urls' => 1, 'friendly_url_suffix' => $this->suffix][$key] ?? $default;
+        }
+        /**
+         * Supply HTTP transport only; native Core/session behavior has offline unit coverage.
+         *
+         * @param string $url Captured production redirect target.
+         * @param int $count_attempts Unused fixture loop policy.
+         * @param string $type Unused fixture transport selector.
+         * @param string|int $responseCode Existing canonical status.
+         * @param bool $allowExternal Unused fixture target policy.
+         * @return never Finish only the disposable HTTP fixture request.
+         * @since 1.4.0
+         */
+        public function sendRedirect(string $url, int $count_attempts = 0, string $type = '', string|int $responseCode = '', bool $allowExternal = false): never
+        {
+            http_response_code((int)$responseCode);
+            header('Location: ' . $url);
+            exit;
         }
     };
     $dispatcher = new Illuminate\Events\Dispatcher($container);

@@ -23,7 +23,7 @@ require_once dirname(__DIR__) . '/Fixtures/OriginRedirect.php';
 /**
  * Match actual regular/cached routes and execute the real canonical listener offline.
  *
- * Route handlers always throw if dispatched. Header transport is an inert fixture;
+ * Route handlers always throw if dispatched. Core redirect transport is an inert fixture;
  * Core has no constructor, database, session or HTTP-server lifecycle.
  *
  * @since 1.4.0
@@ -45,7 +45,9 @@ class CustomRouteCanonicalizationTest extends TestCase
         Context::$container = new Container();
         Context::$settings = [];
         Context::$headers = [];
+        Context::$redirects = [];
         $core = $this->createMock(Core::class);
+        $core->method('sendRedirect')->willReturnCallback('Seiger\\sSeo\\Tests\\Fixtures\\OriginRedirect\\observeRedirect');
         $core->method('getConfig')->willReturnCallback(static fn(string $key, mixed $default = null): mixed =>
             ['valid_hostnames' => 'example.test', 'server_protocol' => 'http',
                 'friendly_urls' => true, 'friendly_url_suffix' => '.html'][$key] ?? $default
@@ -335,7 +337,7 @@ class CustomRouteCanonicalizationTest extends TestCase
     }
 
     /**
-     * Observe exactly one production status/Location pair without sending headers or dying.
+     * Observe exactly one Core redirect delegation without sending headers or dying.
      *
      * @return string Captured absolute Location target.
      * @since 1.4.0
@@ -346,7 +348,9 @@ class CustomRouteCanonicalizationTest extends TestCase
             Event::dispatch('evolution.OnLoadSettings', [[]]);
             self::fail('An expected canonical redirect was not emitted.');
         } catch (RedirectObserved $observed) {
-            self::assertSame(['HTTP/1.1 301 Moved Permanently', 'Location: ' . $observed->getMessage()], Context::$headers);
+            self::assertSame([], Context::$headers);
+            self::assertCount(1, Context::$redirects);
+            self::assertSame([$observed->getMessage(), 0, 'REDIRECT_HEADER', 301], array_slice(Context::$redirects[0], 0, 4));
             return $observed->getMessage();
         }
     }

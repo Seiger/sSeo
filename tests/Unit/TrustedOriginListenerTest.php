@@ -18,7 +18,7 @@ require_once dirname(__DIR__) . '/Fixtures/OriginRedirect.php';
 /**
  * Execute the actual canonicalization listener without HTTP, CMS or header effects.
  *
- * The fixture namespace substitutes only config/container/header transport. The
+ * The fixture namespace substitutes config/container and the Core redirect boundary. The
  * production origin policy, route checks, URI normalization and listener run intact.
  *
  * @since 1.4.0
@@ -51,6 +51,7 @@ class TrustedOriginListenerTest extends TestCase
         Context::$container = $container;
         Context::$settings = [];
         Context::$headers = [];
+        Context::$redirects = [];
         Context::$core = $this->core();
         $_SERVER = ['HTTP_HOST' => 'example.test', 'REQUEST_METHOD' => 'GET', 'REQUEST_URI' => '/shop/Page',
             'SERVER_PORT' => 80, 'REMOTE_ADDR' => '198.51.100.2'];
@@ -72,6 +73,7 @@ class TrustedOriginListenerTest extends TestCase
         Context::$core = null;
         Context::$container = null;
         Context::$headers = [];
+        Context::$redirects = [];
         Context::$settings = [];
     }
 
@@ -95,7 +97,9 @@ class TrustedOriginListenerTest extends TestCase
         } catch (RedirectObserved $observed) {
             $this->assertSame($expected, $observed->getMessage());
         }
-        $this->assertSame(['HTTP/1.1 301 Moved Permanently', 'Location: ' . $expected], Context::$headers);
+        $this->assertSame([], Context::$headers);
+        $this->assertCount(1, Context::$redirects);
+        $this->assertSame([$expected, 0, 'REDIRECT_HEADER', 301], array_slice(Context::$redirects[0], 0, 4));
         $this->assertSame($before, $_SERVER);
     }
 
@@ -222,6 +226,7 @@ class TrustedOriginListenerTest extends TestCase
             'seiger.settings.sSeo.redirect_preserve_prefixes' => ['partner/return']];
         foreach (['gift', 'payment-callback', 'partner/return'] as $path) {
             Context::$headers = [];
+            Context::$redirects = [];
             $_SERVER['REQUEST_URI'] = '/shop/' . $path . '/AbC123?token=AbC%2F&x=1&x=2&srsltid=keep';
             try {
                 Event::dispatch('evolution.OnLoadSettings', [[]]);
@@ -244,6 +249,7 @@ class TrustedOriginListenerTest extends TestCase
         $settings = $overrides + ['valid_hostnames' => 'example.test', 'server_protocol' => 'http',
             'friendly_urls' => true, 'friendly_url_suffix' => '.html'];
         $core = $this->createMock(Core::class);
+        $core->method('sendRedirect')->willReturnCallback('Seiger\\sSeo\\Tests\\Fixtures\\OriginRedirect\\observeRedirect');
         $core->method('getConfig')->willReturnCallback(function (string $key, mixed $default = null) use ($settings): mixed {
             $this->assertNotSame('site_url', $key);
             return $settings[$key] ?? $default;
