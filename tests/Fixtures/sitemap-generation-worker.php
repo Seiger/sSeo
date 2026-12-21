@@ -39,10 +39,10 @@ final class Query
 {
     /** Start an inert resource query; no database is opened. @since 1.4.0 */
     public static function leftJoin(mixed ...$arguments): self { return new self(); }
-    /** Preserve query chaining and return one controlled row at the get boundary. @since 1.4.0 */
+    /** Preserve query chaining and return one controlled row at the lazy boundary. @since 1.4.0 */
     public function __call(string $method, array $arguments): mixed
     {
-        if ($method !== 'get') { return $this; }
+        if ($method !== 'lazy') { return $this; }
         $stamp = file_get_contents(Context::$root . '/sitemap.xml.lock');
         if (!preg_match('/\Asseo-generation-v1:[0-9a-f]{64}\n\z/', $stamp)) { throw new \RuntimeException('Resource read preceded registration'); }
         file_put_contents(Context::$root . '/' . Context::$job . '-ready', $stamp);
@@ -98,9 +98,9 @@ $controller = new class extends sSeoController {
     /** Use only the parent's owned filesystem roots. @since 1.4.0 */
     protected function sitemapWriter(): SitemapFileWriter { return new Writer(EVO_BASE_PATH, EVO_STORAGE_PATH); }
     /** Record the actual production fenced result, without replacing its behavior. @since 1.4.0 */
-    public function writeSitemapGeneration(SitemapGeneration $generation, array $urls): bool
+    protected function publishSitemapDocument(string $file, \Seiger\sSeo\Support\SitemapDocument $document, ?SitemapGeneration $generation = null): bool
     {
-        return $this->published = parent::writeSitemapGeneration($generation, $urls);
+        return $this->published = parent::publishSitemapDocument($file, $document, $generation);
     }
 };
 $failure = null;

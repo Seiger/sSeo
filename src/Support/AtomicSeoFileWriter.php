@@ -173,6 +173,21 @@ abstract class AtomicSeoFileWriter
      */
     protected function replaceLocked(string $path, string $content): void
     {
+        $this->replaceChunksLocked($path, [$content]);
+    }
+
+    /**
+     * Stage trusted serialized chunks while holding the existing publication lock.
+     *
+     * Concrete callers validate complete content before this boundary. Iterator,
+     * short-write, flush, close and rename failures retain the previous live file.
+     *
+     * @param string $path Canonical fixed destination under the held lock.
+     * @param iterable<string> $chunks Literal text fragments from a validated document.
+     * @since 1.4.0
+     */
+    protected function replaceChunksLocked(string $path, iterable $chunks): void
+    {
         $directory = dirname($path);
         $filename = basename($path);
         $stream = null;
@@ -187,12 +202,14 @@ abstract class AtomicSeoFileWriter
             if ($stream === false) { throw new RuntimeException('Cannot create staged SEO file file.'); }
             $temporary = $candidate;
             if (!$this->io('chmod', $temporary, 0600)) { throw new RuntimeException('Cannot stage SEO file privately.'); }
-            $length = strlen($content);
-            for ($offset = 0; $offset < $length; $offset += $written) {
-                $chunk = substr($content, $offset, 8192);
-                $written = $this->io('fwrite', $stream, $chunk);
-                if (!is_int($written) || $written <= 0 || $written > strlen($chunk)) {
-                    throw new RuntimeException('Incomplete SEO file write.');
+            foreach ($chunks as $content) {
+                $length = strlen($content);
+                for ($offset = 0; $offset < $length; $offset += $written) {
+                    $chunk = substr($content, $offset, 8192);
+                    $written = $this->io('fwrite', $stream, $chunk);
+                    if (!is_int($written) || $written <= 0 || $written > strlen($chunk)) {
+                        throw new RuntimeException('Incomplete SEO file write.');
+                    }
                 }
             }
             if (!$this->io('fflush', $stream) || !$this->io('chmod', $temporary, $permissions & 0777)

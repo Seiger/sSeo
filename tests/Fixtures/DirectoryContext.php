@@ -81,7 +81,7 @@ final class EmptyContent
     public static function leftJoin(mixed ...$arguments): self { return new self(); }
 
     /**
-     * Accept only the query chain used by the tested generator and return no rows.
+     * Accept the paged generator query chain and return no rows at the lazy boundary.
      *
      * @param string $method Query builder method.
      * @param array $arguments Existing query arguments.
@@ -90,8 +90,8 @@ final class EmptyContent
      */
     public function __call(string $method, array $arguments): self|array
     {
-        if ($method === 'get') { return []; }
-        if (in_array($method, ['where', 'whereIn', 'wherePublished', 'whereDeleted'], true)) { return $this; }
+        if ($method === 'lazy') { return []; }
+        if (in_array($method, ['where', 'whereIn', 'wherePublished', 'whereDeleted', 'orderBy', 'select'], true)) { return $this; }
         throw new \LogicException('Unexpected fixture query: ' . $method);
     }
 }

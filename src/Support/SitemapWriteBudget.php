@@ -5,7 +5,7 @@ namespace Seiger\sSeo\Support;
 use InvalidArgumentException;
 
 /**
- * Count accepted URL elements and exact UTF-8 XML bytes before retaining output.
+ * Count accepted URL elements and exact UTF-8 XML bytes from serialized entry sizes.
  *
  * Protocol maxima are hard ceilings. This bounds accepted output, not upstream
  * query arrays, a single serializer allocation, elapsed time or exact PHP heap use.
@@ -58,8 +58,21 @@ final class SitemapWriteBudget
      */
     public function accept(string $entry): void
     {
+        $this->acceptBytes(strlen($entry));
+    }
+
+    /**
+     * Admit one serialized entry by its exact length without materializing it again.
+     *
+     * @param int $bytes Nonnegative UTF-8 XML byte length, including entry whitespace.
+     * @throws InvalidArgumentException On an invalid internal byte count.
+     * @throws SitemapWriteLimitExceeded Before accepting URL or byte overflow.
+     * @since 1.4.0
+     */
+    public function acceptBytes(int $bytes): void
+    {
+        if ($bytes < 0) { throw new InvalidArgumentException('Invalid sitemap entry size.'); }
         if ($this->urls >= $this->limits['max_urls']) { throw new SitemapWriteLimitExceeded('max_urls'); }
-        $bytes = strlen($entry);
         if ($bytes > $this->limits['max_bytes'] - $this->bytes) { throw new SitemapWriteLimitExceeded('max_bytes'); }
         $this->urls++;
         $this->bytes += $bytes;

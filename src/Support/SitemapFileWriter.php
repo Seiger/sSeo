@@ -118,16 +118,48 @@ class SitemapFileWriter extends AtomicSeoFileWriter
         [$root, $key] = $this->locate($generation->file);
         return $this->withFileLock($root, 'sitemap.xml', $key, $this->directoryMode,
             function (string $path, $lock) use ($generation, $xml): bool {
-                if (!$this->samePath($path, $generation->file)) { throw new InvalidArgumentException('Sitemap generation target changed.'); }
-                if (!$this->generationIo('rewind', $lock)) { throw new RuntimeException('Cannot read sitemap generation state.'); }
-                $state = $this->generationIo('stream_get_contents', $lock, 128);
-                if (!is_string($state) || !preg_match('/\Asseo-generation-v1:([0-9a-f]{64})\n\z/', $state, $matches)) {
-                    throw new RuntimeException('Invalid sitemap generation state.');
-                }
-                if ($matches[1] !== $generation->stamp) { return false; }
+                if (!$this->matchesGeneration($path, $lock, $generation)) { return false; }
                 $this->replaceLocked($path, $xml);
                 return true;
             });
+    }
+
+    /**
+     * Publish a fully budgeted disk-backed document through the same atomic fence.
+     *
+     * Caller owns the document and closes it on success, failure or superseded work.
+     * Direct documents rotate the stamp only after final budget validation. No live
+     * file is touched until every chunk has been copied, flushed and synced.
+     *
+     * @param string $file Configured root or one registered site sitemap.
+     * @param SitemapDocument $document Serialized entries in an owned temporary file.
+     * @param SitemapGeneration|null $generation Handle registered before resource reads.
+     * @return bool True after replacement; false for a superseded registered attempt.
+     * @since 1.4.0
+     */
+    public function publishDocument(string $file, SitemapDocument $document, ?SitemapGeneration $generation = null): bool
+    {
+        $document->validate();
+        [$root, $key] = $this->locate($file);
+        return $this->withFileLock($root, 'sitemap.xml', $key, $this->directoryMode,
+            function (string $path, $lock) use ($document, $generation): bool {
+                if ($generation === null) { $this->beforeReplace($path, $lock); }
+                elseif (!$this->matchesGeneration($path, $lock, $generation)) { return false; }
+                $this->replaceChunksLocked($path, $document->chunks());
+                return true;
+            });
+    }
+
+    /** Check an admitted handle against the locked fixed target and durable current stamp. @since 1.4.0 */
+    private function matchesGeneration(string $path, $lock, SitemapGeneration $generation): bool
+    {
+        if (!$this->samePath($path, $generation->file)) { throw new InvalidArgumentException('Sitemap generation target changed.'); }
+        if (!$this->generationIo('rewind', $lock)) { throw new RuntimeException('Cannot read sitemap generation state.'); }
+        $state = $this->generationIo('stream_get_contents', $lock, 128);
+        if (!is_string($state) || !preg_match('/\Asseo-generation-v1:([0-9a-f]{64})\n\z/', $state, $matches)) {
+            throw new RuntimeException('Invalid sitemap generation state.');
+        }
+        return $matches[1] === $generation->stamp;
     }
 
     /** Treat direct prepared-XML writes as new attempts under the publication lock. @since 1.4.0 */

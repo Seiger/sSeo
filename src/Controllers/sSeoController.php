@@ -45,7 +45,7 @@ use Seiger\sSeo\Support\SitemapDate;
 use Seiger\sSeo\Support\SitemapFileWriter;
 use Seiger\sSeo\Support\SitemapWriteException;
 use Seiger\sSeo\Support\SitemapGeneration;
-use Seiger\sSeo\Support\SitemapWriteBudget;
+use Seiger\sSeo\Support\SitemapDocument;
 use Seiger\sSeo\Support\SitemapWriteLimitExceeded;
 use Seiger\sSeo\Support\SitemapLimitExceeded;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
@@ -988,6 +988,8 @@ class sSeoController
      *
      * Register before resource reads. Only the latest admitted attempt can publish;
      * a failed newer attempt preserves published XML without reviving older work.
+     * Joined rows are read in stable 250-row pages; serialized entries are spooled
+     * to disk, retaining only deduplication keys and positions in memory.
      * Source dates are strictly validated from raw attributes; bad dates omit only
      * lastmod and never invent a current date or discard the resource URL.
      *
@@ -1000,109 +1002,117 @@ class sSeoController
     {
         $file = $this->sitemapDestination();
         $generation = $this->beginSitemapGeneration($file);
-        $urls = [];
-        $isLang = evo()->getConfig('check_sLang', false);
-        $baseUrl = trim(evo()->getConfig('site_url', '/'), '/');
+        $document = new SitemapDocument($this->sitemapWriteLimits(), true);
+        try {
+            $isLang = evo()->getConfig('check_sLang', false);
+            $baseUrl = trim(evo()->getConfig('site_url', '/'), '/');
 
-        // Evolution CMS Resources
-        $resources = SiteContent::leftJoin('s_seo', function($join) {
-            $join->on('site_content.id', '=', 's_seo.resource_id');
-            $join->where('s_seo.resource_type', '=', 'document');
-        })->where(function($query) {
-            $query->whereNot('exclude_from_sitemap', true)->orWhereNull('exclude_from_sitemap');
-        })
-            ->wherePublished(1)
-            ->whereDeleted(0)
-            ->get();
-
-        if (!empty($resources)) {
-            foreach ($resources as $resource) {
-                if ($isLang && $resource->lang != 'base' && ($resource->lang != sLang::langDefault() || evo()->getConfig('s_lang_default_show', 0) == 1)) {
-                    $siteUrl = trim($baseUrl . '/' . trim($resource->lang ?? ''), '/');
-                } else {
-                    $siteUrl = $baseUrl;
-                }
-
-                if ($resource->id == evo()->getConfig('site_start', 1)) {
-                    if ($isLang && $resource->lang != 'base' && ($resource->lang != sLang::langDefault() || evo()->getConfig('s_lang_default_show', 0) == 1)) {
-                        $loc = $siteUrl . '/';
-                    } else {
-                        $loc = $siteUrl . '/';
-                    }
-                } else {
-                    $loc = $siteUrl . str_replace($baseUrl, '', url($resource->id));
-                }
-
-                $lastmod = $this->sitemapLastmod($resource, 'editedon');
-                $changefreq = $resource->changefreq ?? 'always';
-                $priority = $resource->priority ?? '0.5';
-                $urls[$loc] = compact('loc', 'lastmod', 'changefreq', 'priority');
-            }
-        }
-
-        // sCommerce Products
-        if (evo()->getConfig('check_sCommerce', false)) {
-            $products = sProduct::select('*', 's_seo.lang as lang')
-                ->leftJoin('s_seo', function($join) {
-                    $join->on('s_products.id', '=', 's_seo.resource_id');
-                    $join->where('s_seo.resource_type', '=', 'product');
-                })->where(function($query) {
-                    $query->whereNot('exclude_from_sitemap', true)->orWhereNull('exclude_from_sitemap');
-                })
-                ->active()
-                ->get();
-
-            if (!empty($products)) {
-                foreach ($products as $product) {
-                    $productLang = (string)($product->lang ?? '');
-                    if ($isLang && $productLang !== '' && $productLang !== 'base' && ($productLang != sLang::langDefault() || evo()->getConfig('s_lang_default_show', 0) == 1)) {
-                        $siteUrl = $baseUrl . '/' . trim($productLang);
-                    } else {
-                        $siteUrl = $baseUrl;
-                    }
-
-                    $productLink = (string)($product->link ?? '');
-                    $loc = $this->sitemapLoc($siteUrl, $productLink);
-                    $lastmod = $this->sitemapLastmod($product, 'updated_at');
-                    $changefreq = $product->changefreq ?? 'always';
-                    $priority = $product->priority ?? '0.5';
-                    $urls[$loc] = compact('loc', 'lastmod', 'changefreq', 'priority');
-                }
-            }
-        }
-
-        // sArticles Publications
-        if (evo()->getConfig('check_sArticles', false)) {
-            $publications = sArticle::leftJoin('s_seo', function($join) {
-                $join->on('s_articles.id', '=', 's_seo.resource_id');
-                $join->where('s_seo.resource_type', '=', 'article');
+            // Evolution CMS Resources
+            $resources = SiteContent::leftJoin('s_seo', function($join) {
+                $join->on('site_content.id', '=', 's_seo.resource_id');
+                $join->where('s_seo.resource_type', '=', 'document');
+            })->where(function($query) {
+                $query->whereNot('exclude_from_sitemap', true)->orWhereNull('exclude_from_sitemap');
             })
-                ->where(function($q) {
-                    $q->whereNot('exclude_from_sitemap', true)->orWhereNull('exclude_from_sitemap');
-                })
-                ->active()
-                ->get();
+                ->wherePublished(1)
+                ->whereDeleted(0)
+                ->select('site_content.id', 'site_content.editedon', 's_seo.lang as lang', 's_seo.last_modified', 's_seo.changefreq', 's_seo.priority')
+                ->orderBy('site_content.id')->orderBy('s_seo.seoid')->lazy(250);
 
-            if (!empty($publications)) {
-                foreach ($publications as $publication) {
-                    $publicationLang = (string)($publication->lang ?? '');
-                    if ($isLang && $publicationLang !== '' && $publicationLang !== 'base' && ($publicationLang != sLang::langDefault() || evo()->getConfig('s_lang_default_show', 0) == 1)) {
-                        $siteUrl = $baseUrl . '/' . trim($publicationLang);
+            if (!empty($resources)) {
+                foreach ($resources as $resource) {
+                    if ($isLang && $resource->lang != 'base' && ($resource->lang != sLang::langDefault() || evo()->getConfig('s_lang_default_show', 0) == 1)) {
+                        $siteUrl = trim($baseUrl . '/' . trim($resource->lang ?? ''), '/');
                     } else {
                         $siteUrl = $baseUrl;
                     }
 
-                    $publicationLink = (string)($publication->link ?? '');
-                    $loc = $this->sitemapLoc($siteUrl, $publicationLink);
-                    $lastmod = $this->sitemapLastmod($publication, 'updated_at');
-                    $changefreq = $publication->changefreq ?? 'always';
-                    $priority = $publication->priority ?? '0.5';
-                    $urls[$loc] = compact('loc', 'lastmod', 'changefreq', 'priority');
+                    if ($resource->id == evo()->getConfig('site_start', 1)) {
+                        if ($isLang && $resource->lang != 'base' && ($resource->lang != sLang::langDefault() || evo()->getConfig('s_lang_default_show', 0) == 1)) {
+                            $loc = $siteUrl . '/';
+                        } else {
+                            $loc = $siteUrl . '/';
+                        }
+                    } else {
+                        $loc = $siteUrl . str_replace($baseUrl, '', url($resource->id));
+                    }
+
+                    $lastmod = $this->sitemapLastmod($resource, 'editedon');
+                    $changefreq = $resource->changefreq ?? 'always';
+                    $priority = $resource->priority ?? '0.5';
+                    $this->addSitemapRow($document, compact('loc', 'lastmod', 'changefreq', 'priority'));
                 }
             }
-        }
 
-        $this->writeSitemapGeneration($generation, array_values($urls));
+            // sCommerce Products
+            if (evo()->getConfig('check_sCommerce', false)) {
+                $products = sProduct::select('*', 's_seo.lang as lang')
+                    ->leftJoin('s_seo', function($join) {
+                        $join->on('s_products.id', '=', 's_seo.resource_id');
+                        $join->where('s_seo.resource_type', '=', 'product');
+                    })->where(function($query) {
+                        $query->whereNot('exclude_from_sitemap', true)->orWhereNull('exclude_from_sitemap');
+                    })
+                    ->active()
+                    ->select('s_products.*', 's_seo.lang as lang', 's_seo.last_modified', 's_seo.changefreq', 's_seo.priority')
+                    ->orderBy('s_products.id')->orderBy('s_seo.seoid')->lazy(250);
+
+                if (!empty($products)) {
+                    foreach ($products as $product) {
+                        $productLang = (string)($product->lang ?? '');
+                        if ($isLang && $productLang !== '' && $productLang !== 'base' && ($productLang != sLang::langDefault() || evo()->getConfig('s_lang_default_show', 0) == 1)) {
+                            $siteUrl = $baseUrl . '/' . trim($productLang);
+                        } else {
+                            $siteUrl = $baseUrl;
+                        }
+
+                        $productLink = (string)($product->link ?? '');
+                        $loc = $this->sitemapLoc($siteUrl, $productLink);
+                        $lastmod = $this->sitemapLastmod($product, 'updated_at');
+                        $changefreq = $product->changefreq ?? 'always';
+                        $priority = $product->priority ?? '0.5';
+                        $this->addSitemapRow($document, compact('loc', 'lastmod', 'changefreq', 'priority'));
+                    }
+                }
+            }
+
+            // sArticles Publications
+            if (evo()->getConfig('check_sArticles', false)) {
+                $publications = sArticle::leftJoin('s_seo', function($join) {
+                    $join->on('s_articles.id', '=', 's_seo.resource_id');
+                    $join->where('s_seo.resource_type', '=', 'article');
+                })
+                    ->where(function($q) {
+                        $q->whereNot('exclude_from_sitemap', true)->orWhereNull('exclude_from_sitemap');
+                    })
+                    ->active()
+                    ->select('s_articles.*', 's_seo.lang as lang', 's_seo.last_modified', 's_seo.changefreq', 's_seo.priority')
+                    ->orderBy('s_articles.id')->orderBy('s_seo.seoid')->lazy(250);
+
+                if (!empty($publications)) {
+                    foreach ($publications as $publication) {
+                        $publicationLang = (string)($publication->lang ?? '');
+                        if ($isLang && $publicationLang !== '' && $publicationLang !== 'base' && ($publicationLang != sLang::langDefault() || evo()->getConfig('s_lang_default_show', 0) == 1)) {
+                            $siteUrl = $baseUrl . '/' . trim($publicationLang);
+                        } else {
+                            $siteUrl = $baseUrl;
+                        }
+
+                        $publicationLink = (string)($publication->link ?? '');
+                        $loc = $this->sitemapLoc($siteUrl, $publicationLink);
+                        $lastmod = $this->sitemapLastmod($publication, 'updated_at');
+                        $changefreq = $publication->changefreq ?? 'always';
+                        $priority = $publication->priority ?? '0.5';
+                        $this->addSitemapRow($document, compact('loc', 'lastmod', 'changefreq', 'priority'));
+                    }
+                }
+            }
+
+            $this->publishSitemapDocument($file, $document, $generation);
+        } catch (InvalidArgumentException|DirectoryCreationException|SitemapWriteException $exception) {
+            error_log('sSeo sitemap publication failed: ' . ($exception->getPrevious() ?? $exception)->getMessage());
+            throw $exception;
+        } finally { $document->close(); }
     }
 
     /**
@@ -1121,6 +1131,8 @@ class sSeoController
      * - Registration precedes payload reads; refreshed site metadata must retain the same target.
      * - A newer registration permanently supersedes this attempt even if that newer run fails.
      * - Raw source dates use strict validation; invalid lastmod leaves the URL intact.
+     * - Stable 250-row joined pages and disk-backed entries avoid full result/XML arrays.
+     * - Core getChildIds still supplies an in-memory domain membership list.
      *
      * @param int $root The root ID for the specific multisite. If no multisite is found, it defaults to `0`.
      * @return void After publication or a nonfatal superseded skip.
@@ -1130,139 +1142,146 @@ class sSeoController
      */
     public function generateMultisiteSitemap(int $root = 0)
     {
-        $urls = [];
-
         $domain = $this->sitemapDomain($root);
         $file = $this->sitemapDestination($domain->key ?? '');
         $generation = $this->beginSitemapGeneration($file);
-        // Refresh payload metadata after registration; the first read only selects a target.
-        $domain = $this->sitemapDomain($root);
-        $current = $this->sitemapDestination($domain->key ?? '');
-        if (PHP_OS_FAMILY === 'Windows' ? strcasecmp($current, $generation->file) !== 0 : $current !== $generation->file) {
-            throw new SitemapWriteException('Sitemap site selection changed during generation registration.');
-        }
-
-        $isLang = evo()->getConfig('check_sLang', false);
-        $baseUrl = trim(\Seiger\sMultisite\Facades\sMultisite::scheme(evo()->getConfig('server_protocol', 'https') . '://' . $domain->domain), '/');
-
-        if ($domain->resource == 0) {
-            $domainBaseIds = evo()->getChildIds(0, 1);
-            $domains = sMultisite::all();
-            $multisiteResources = $domains->pluck('resource')->toArray();
-            if (count($multisiteResources)) {
-                $domainBaseIds = array_diff($domainBaseIds, $multisiteResources);
+        $document = new SitemapDocument($this->sitemapWriteLimits(), true);
+        try {
+            // Refresh payload metadata after registration; the first read only selects a target.
+            $domain = $this->sitemapDomain($root);
+            $current = $this->sitemapDestination($domain->key ?? '');
+            if (PHP_OS_FAMILY === 'Windows' ? strcasecmp($current, $generation->file) !== 0 : $current !== $generation->file) {
+                throw new SitemapWriteException('Sitemap site selection changed during generation registration.');
             }
-            $domainIds = $domainBaseIds ?? [];
-            foreach ($domainBaseIds as $domainBaseId) {
-                $domainIds = array_merge($domainIds, evo()->getChildIds($domainBaseId));
-            }
-        } else {
-            $domainIds = array_merge(evo()->getChildIds($domain->resource));
-        }
-        if (empty($domainIds)) {
-            $domainIds = [0];
-        }
 
-        // Evolution CMS Resources
-        $resources = SiteContent::leftJoin('s_seo', function($join) {
-                $join->on('site_content.id', '=', 's_seo.resource_id');
-                $join->where('s_seo.resource_type', '=', 'document');
-            })->where(function($query) {
-                $query->whereNot('exclude_from_sitemap', true)->orWhereNull('exclude_from_sitemap');
-            })->where(function($q) use($domain) {
-                $q->where('domain_key', $domain->key)->orWhereNull('domain_key');
-            })->whereIn('id', $domainIds)
-            ->wherePublished(1)
-            ->whereDeleted(0)
-            ->get();
+            $isLang = evo()->getConfig('check_sLang', false);
+            $baseUrl = trim(\Seiger\sMultisite\Facades\sMultisite::scheme(evo()->getConfig('server_protocol', 'https') . '://' . $domain->domain), '/');
 
-        if (!empty($resources)) {
-            foreach ($resources as $resource) {
-                if ($isLang && $resource->lang != 'base' && ($resource->lang != sLang::langDefault() || evo()->getConfig('s_lang_default_show', 0) == 1)) {
-                    $siteUrl = trim($baseUrl . '/' . trim($resource->lang ?? ''), '/');
-                } else {
-                    $siteUrl = $baseUrl;
+            if ($domain->resource == 0) {
+                $domainBaseIds = evo()->getChildIds(0, 1);
+                $domains = sMultisite::all();
+                $multisiteResources = $domains->pluck('resource')->toArray();
+                if (count($multisiteResources)) {
+                    $domainBaseIds = array_diff($domainBaseIds, $multisiteResources);
                 }
+                $domainIds = $domainBaseIds ?? [];
+                foreach ($domainBaseIds as $domainBaseId) {
+                    $domainIds = array_merge($domainIds, evo()->getChildIds($domainBaseId));
+                }
+            } else {
+                $domainIds = array_merge(evo()->getChildIds($domain->resource));
+            }
+            if (empty($domainIds)) {
+                $domainIds = [0];
+            }
 
-                if ($resource->id == $domain->site_start) {
+            // Evolution CMS Resources
+            $resources = SiteContent::leftJoin('s_seo', function($join) {
+                    $join->on('site_content.id', '=', 's_seo.resource_id');
+                    $join->where('s_seo.resource_type', '=', 'document');
+                })->where(function($query) {
+                    $query->whereNot('exclude_from_sitemap', true)->orWhereNull('exclude_from_sitemap');
+                })->where(function($q) use($domain) {
+                    $q->where('domain_key', $domain->key)->orWhereNull('domain_key');
+                })->whereIn('site_content.id', $domainIds)
+                ->wherePublished(1)
+                ->whereDeleted(0)
+                ->select('site_content.id', 'site_content.editedon', 's_seo.lang as lang', 's_seo.last_modified', 's_seo.changefreq', 's_seo.priority')
+                ->orderBy('site_content.id')->orderBy('s_seo.seoid')->lazy(250);
+
+            if (!empty($resources)) {
+                foreach ($resources as $resource) {
                     if ($isLang && $resource->lang != 'base' && ($resource->lang != sLang::langDefault() || evo()->getConfig('s_lang_default_show', 0) == 1)) {
-                        $loc = $siteUrl . '/';
-                    } else {
-                        $loc = $siteUrl . '/';
-                    }
-                } else {
-                    $loc = $siteUrl . str_replace($baseUrl, '', url($resource->id));
-                }
-
-                $lastmod = $this->sitemapLastmod($resource, 'editedon');
-                $changefreq = $resource->changefreq ?? 'always';
-                $priority = $resource->priority ?? '0.5';
-                $urls[$loc] = compact('loc', 'lastmod', 'changefreq', 'priority');
-            }
-        }
-
-        // sCommerce Products
-        if (evo()->getConfig('check_sCommerce', false)) {
-            $products = sProduct::select('*', 's_seo.lang as lang')
-                ->leftJoin('s_seo', function($join) {
-                    $join->on('s_products.id', '=', 's_seo.resource_id');
-                    $join->where('s_seo.resource_type', '=', 'product');
-                })->where(function($q) {
-                    $q->whereNot('exclude_from_sitemap', true)->orWhereNull('exclude_from_sitemap');
-                //})->where(function($q) use($domain) {
-                //    $q->where('domain_key', $domain->key)->orWhereNull('domain_key');
-                })->whereHas('categories', function ($q) use ($domainIds) {
-                    $q->whereIn('category', $domainIds);
-                })->active()
-                ->get();
-
-            if (!empty($products)) {
-                foreach ($products as $product) {
-                    if ($isLang && $product->lang != 'base' && ($product->lang != sLang::langDefault() || evo()->getConfig('s_lang_default_show', 0) == 1)) {
-                        $siteUrl = trim($baseUrl . '/' . trim($product->lang ?? ''), '/');
+                        $siteUrl = trim($baseUrl . '/' . trim($resource->lang ?? ''), '/');
                     } else {
                         $siteUrl = $baseUrl;
                     }
 
-                    $loc = $this->sitemapLoc($siteUrl, (string)$product->link);
-                    $lastmod = $this->sitemapLastmod($product, 'updated_at');
-                    $changefreq = $product->changefreq ?? 'always';
-                    $priority = $product->priority ?? '0.5';
-                    $urls[$loc] = compact('loc', 'lastmod', 'changefreq', 'priority');
-                }
-            }
-        }
-
-        // sArticles Publications
-        if (evo()->getConfig('check_sArticles', false)) {
-            $publications = sArticle::select('*', 's_seo.lang as lang')
-                ->leftJoin('s_seo', function($join) {
-                    $join->on('s_articles.id', '=', 's_seo.resource_id');
-                    $join->where('s_seo.resource_type', '=', 'article');
-                })->where(function($q) {
-                    $q->whereNot('exclude_from_sitemap', true)->orWhereNull('exclude_from_sitemap');
-                })->whereIn('parent', $domainIds)
-                ->active()
-                ->get();
-
-            if (!empty($publications)) {
-                foreach ($publications as $publication) {
-                    if ($isLang && $publication->lang != 'base' && ($publication->lang != sLang::langDefault() || evo()->getConfig('s_lang_default_show', 0) == 1)) {
-                        $siteUrl = $baseUrl . '/' . trim($publication->lang);
+                    if ($resource->id == $domain->site_start) {
+                        if ($isLang && $resource->lang != 'base' && ($resource->lang != sLang::langDefault() || evo()->getConfig('s_lang_default_show', 0) == 1)) {
+                            $loc = $siteUrl . '/';
+                        } else {
+                            $loc = $siteUrl . '/';
+                        }
                     } else {
-                        $siteUrl = $baseUrl;
+                        $loc = $siteUrl . str_replace($baseUrl, '', url($resource->id));
                     }
 
-                    $loc = $this->sitemapLoc($siteUrl, (string)$publication->link);
-                    $lastmod = $this->sitemapLastmod($publication, 'updated_at');
-                    $changefreq = $publication->changefreq ?? 'always';
-                    $priority = $publication->priority ?? '0.5';
-                    $urls[$loc] = compact('loc', 'lastmod', 'changefreq', 'priority');
+                    $lastmod = $this->sitemapLastmod($resource, 'editedon');
+                    $changefreq = $resource->changefreq ?? 'always';
+                    $priority = $resource->priority ?? '0.5';
+                    $this->addSitemapRow($document, compact('loc', 'lastmod', 'changefreq', 'priority'));
                 }
             }
-        }
 
-        $this->writeSitemapGeneration($generation, array_values($urls));
+            // sCommerce Products
+            if (evo()->getConfig('check_sCommerce', false)) {
+                $products = sProduct::select('*', 's_seo.lang as lang')
+                    ->leftJoin('s_seo', function($join) {
+                        $join->on('s_products.id', '=', 's_seo.resource_id');
+                        $join->where('s_seo.resource_type', '=', 'product');
+                    })->where(function($q) {
+                        $q->whereNot('exclude_from_sitemap', true)->orWhereNull('exclude_from_sitemap');
+                    //})->where(function($q) use($domain) {
+                    //    $q->where('domain_key', $domain->key)->orWhereNull('domain_key');
+                    })->whereHas('categories', function ($q) use ($domainIds) {
+                        $q->whereIn('category', $domainIds);
+                    })->active()
+                    ->select('s_products.*', 's_seo.lang as lang', 's_seo.last_modified', 's_seo.changefreq', 's_seo.priority')
+                    ->orderBy('s_products.id')->orderBy('s_seo.seoid')->lazy(250);
+
+                if (!empty($products)) {
+                    foreach ($products as $product) {
+                        if ($isLang && $product->lang != 'base' && ($product->lang != sLang::langDefault() || evo()->getConfig('s_lang_default_show', 0) == 1)) {
+                            $siteUrl = trim($baseUrl . '/' . trim($product->lang ?? ''), '/');
+                        } else {
+                            $siteUrl = $baseUrl;
+                        }
+
+                        $loc = $this->sitemapLoc($siteUrl, (string)$product->link);
+                        $lastmod = $this->sitemapLastmod($product, 'updated_at');
+                        $changefreq = $product->changefreq ?? 'always';
+                        $priority = $product->priority ?? '0.5';
+                        $this->addSitemapRow($document, compact('loc', 'lastmod', 'changefreq', 'priority'));
+                    }
+                }
+            }
+
+            // sArticles Publications
+            if (evo()->getConfig('check_sArticles', false)) {
+                $publications = sArticle::select('*', 's_seo.lang as lang')
+                    ->leftJoin('s_seo', function($join) {
+                        $join->on('s_articles.id', '=', 's_seo.resource_id');
+                        $join->where('s_seo.resource_type', '=', 'article');
+                    })->where(function($q) {
+                        $q->whereNot('exclude_from_sitemap', true)->orWhereNull('exclude_from_sitemap');
+                    })->whereIn('parent', $domainIds)
+                    ->active()
+                    ->select('s_articles.*', 's_seo.lang as lang', 's_seo.last_modified', 's_seo.changefreq', 's_seo.priority')
+                    ->orderBy('s_articles.id')->orderBy('s_seo.seoid')->lazy(250);
+
+                if (!empty($publications)) {
+                    foreach ($publications as $publication) {
+                        if ($isLang && $publication->lang != 'base' && ($publication->lang != sLang::langDefault() || evo()->getConfig('s_lang_default_show', 0) == 1)) {
+                            $siteUrl = $baseUrl . '/' . trim($publication->lang);
+                        } else {
+                            $siteUrl = $baseUrl;
+                        }
+
+                        $loc = $this->sitemapLoc($siteUrl, (string)$publication->link);
+                        $lastmod = $this->sitemapLastmod($publication, 'updated_at');
+                        $changefreq = $publication->changefreq ?? 'always';
+                        $priority = $publication->priority ?? '0.5';
+                        $this->addSitemapRow($document, compact('loc', 'lastmod', 'changefreq', 'priority'));
+                    }
+                }
+            }
+
+            $this->publishSitemapDocument($file, $document, $generation);
+        } catch (InvalidArgumentException|DirectoryCreationException|SitemapWriteException $exception) {
+            error_log('sSeo sitemap publication failed: ' . ($exception->getPrevious() ?? $exception)->getMessage());
+            throw $exception;
+        } finally { $document->close(); }
     }
 
     /**
@@ -1287,8 +1306,9 @@ class sSeoController
      * Existing loc normalization and first-entry deduplication remain in effect.
      * The complete document is published atomically only to the configured root or
      * one site sitemap. Checked failures propagate to the caller; previous XML is
-     * retained before replacement. Output URL/byte limits are checked before append
-     * and before opening the publisher. No manager success flash is emitted here.
+     * retained before replacement. Unique URL limits stop collection; final XML
+     * byte limits are checked before opening the publisher. XML is spooled to a
+     * temporary file; supplied arrays remain caller-owned. No success flash is emitted.
      * Direct prepared arrays register as fresh work at publication time. Integrations
      * collecting concurrently must beginSitemapGeneration() before reading resources
      * and then use writeSitemapGeneration() to reject obsolete prepared snapshots.
@@ -1298,7 +1318,7 @@ class sSeoController
      * @return void After successful publication.
      * @throws InvalidArgumentException On paths outside the fixed root/site layouts.
      * @throws DirectoryCreationException On an obstructed/missing unwritable directory.
-     * @throws SitemapWriteLimitExceeded On output URL/byte overflow, before file operations.
+     * @throws SitemapWriteLimitExceeded On output URL/byte overflow, before destination file operations.
      * @throws SitemapWriteException On checked publication failure.
      */
     public function writeSitemap(string $file, array $urls): void
@@ -1321,7 +1341,7 @@ class sSeoController
     }
 
     /**
-     * Share serialization and finite output budgets across direct and registered writers.
+     * Spool prepared rows and share finite output budgets across direct and registered writers.
      *
      * @param string $file Fixed trusted destination.
      * @param array<array-key,mixed> $urls Complete input rows for this attempt.
@@ -1331,34 +1351,31 @@ class sSeoController
      */
     protected function saveSitemap(string $file, array $urls, ?SitemapGeneration $generation = null): bool
     {
+        $document = new SitemapDocument($this->sitemapWriteLimits());
         try {
-            $header = '<?xml version="1.0" encoding="UTF-8"?>' . PHP_EOL
-                . '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' . PHP_EOL;
-            $footer = '</urlset>' . PHP_EOL;
-            $budget = new SitemapWriteBudget($this->sitemapWriteLimits(), strlen($header) + strlen($footer));
-            $sitemap = $header;
-            $seen = [];
-            foreach ($urls as $url) {
-                if (!is_array($url) || !SitemapXml::isText($url['loc'] ?? null)) { continue; }
-                $loc = $this->normalizeSitemapLoc($url['loc']);
-                if ($loc === '' || isset($seen[$loc])) { continue; }
-                $entry = SitemapXml::entry(['loc' => $loc] + $url);
-                if ($entry !== null) {
-                    $budget->accept($entry);
-                    $seen[$loc] = true;
-                    $sitemap .= $entry;
-                }
-            }
-            $sitemap .= $footer;
-            $writer = $this->sitemapWriter();
-            if ($generation === null) { $writer->publish($file, $sitemap); return true; }
-            $published = $writer->publishGeneration($generation, $sitemap);
-            if (!$published) { error_log('sSeo sitemap generation skipped: superseded.'); }
-            return $published;
+            foreach ($urls as $url) { $this->addSitemapRow($document, $url); }
+            return $this->publishSitemapDocument($file, $document, $generation);
         } catch (InvalidArgumentException|DirectoryCreationException|SitemapWriteException $exception) {
             error_log('sSeo sitemap publication failed: ' . ($exception->getPrevious() ?? $exception)->getMessage());
             throw $exception;
-        }
+        } finally { $document->close(); }
+    }
+
+    /** Normalize one row before disk-backed deduplication and metadata encoding. @since 1.4.0 */
+    protected function addSitemapRow(SitemapDocument $document, mixed $url): void
+    {
+        if (!is_array($url) || !SitemapXml::isText($url['loc'] ?? null)) { return; }
+        $loc = $this->normalizeSitemapLoc($url['loc']);
+        if ($loc !== '') { $document->add($url['loc'], $loc, $url); }
+    }
+
+    /** Validate final output before selecting a writer, then copy bounded chunks under its fence. @since 1.4.0 */
+    protected function publishSitemapDocument(string $file, SitemapDocument $document, ?SitemapGeneration $generation = null): bool
+    {
+        $document->validate();
+        $published = $this->sitemapWriter()->publishDocument($file, $document, $generation);
+        if (!$published) { error_log('sSeo sitemap generation skipped: superseded.'); }
+        return $published;
     }
 
     /**

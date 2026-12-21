@@ -19,11 +19,11 @@ abstract class Query
     public static function leftJoin(mixed ...$args): static { return new static(); }
     /** Start an inert product/article projection. @since 1.4.0 */
     public static function select(mixed ...$args): static { return new static(); }
-    /** Return only the selected type's fixture rows; closures never dispatch database work. @since 1.4.0 */
+    /** Return only the selected type's paged fixture rows; closures never dispatch database work. @since 1.4.0 */
     public function __call(string $method, array $args): mixed
     {
-        if ($method === 'get') { return Context::$rows[static::KIND] ?? []; }
-        if (in_array($method, ['where', 'whereIn', 'wherePublished', 'whereDeleted', 'whereHas', 'active'], true)) { return $this; }
+        if ($method === 'lazy') { return Context::$rows[static::KIND] ?? []; }
+        if (in_array($method, ['where', 'whereIn', 'wherePublished', 'whereDeleted', 'whereHas', 'active', 'orderBy'], true)) { return $this; }
         throw new \LogicException('Unexpected date fixture query: ' . $method);
     }
 }
