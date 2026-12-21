@@ -146,6 +146,16 @@ Products require `exec_module` and the installed sCommerce catalog policy (`cont
 
 Direct SEO saves return HTTP 403 for forbidden or missing targets, unknown resource types, and deleted CMS documents. Document/product save events bind the ID and type to the server event, overriding submitted identities; unauthorized event payloads are not passed to the SEO writer. The trusted programmatic `updateSeoFields()` API remains available to integrations, which must authorize their callers. Global SEO templates and robots/llms use separate access rules.
 
+### Return after a resource SEO save
+
+The `modulesave` POST returns an origin-relative **303 See Other** after an authorized save. It considers Referer first, then session previous URL when the header is absent/empty. Only paths inside the configured Core `EVO_MANAGER_URL` directory are retained. Renamed manager directories and installation subdirectories are supported. A foreign, malformed, public-site or missing candidate falls back to that manager directory; an invalid header does not fall through to a different session candidate. Submitted `return_url` fields are ignored.
+
+Absolute candidates must also match the current effective origin verified against the existing `redirect_trusted_origins`/CMS domain registrations. Proxy headers influence this decision only under the host's existing HttpFoundation proxy trust. Another registered site's origin is still refused. The response contains only path/query/fragment, so neither request Host nor the URL generator can insert an authority into Location. Without origin registrations, a safe root-relative candidate or the manager-root fallback remains available. Configure registrations to retain an ordinary absolute browser Referer.
+
+Raw/encoded controls, credentials, protocol-relative references, path traversal and encoded/double-encoded path separators are refused. Accepted query/fragment bytes and entity-looking text are preserved without HTML decoding. The Core manager directory must be valid and bounded; malformed/missing directory configuration stops the operation before its SEO write. An invalid candidate with valid configuration still permits the authorized save and selects the fallback.
+
+The controller returns an `Illuminate\Http\RedirectResponse` with `Cache-Control: no-store`. Core SessionProxy and StartSession can then synchronize/save the session and add its cookie before Core sends the response. No manual header/exit or frontend early-redirect helper is used on this routed POST. This change covers resource `modulesave`; other global editor `redirect()->back()` paths retain their existing behavior. No migration, new setting or asset publication is needed. The middleware/session behavior was checked offline on the pinned 3.5/3.6 profiles; production cookies, reverse proxies and optional-package integration still need deployment verification.
+
 ## Robots.txt and llms.txt
 
 Both editors require a manager login, manager access, and the dedicated `sseo.manage_files` permission. Without it, their menu links are hidden and direct editor/save requests return HTTP 403. The permission covers the root files and **all sites** in sMultisite; it does not restrict access to individual sites.

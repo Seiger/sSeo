@@ -8,7 +8,7 @@
     "redirects_enabled" => 1,
     "redirect_skip_prefixes" => [],
     "redirect_preserve_prefixes" => [],
-    // Shared automatic redirect/canonical origins; explicit canonical targets remain independent.
+    // Shared automatic redirect/canonical and absolute manager-return origins; explicit canonical targets remain independent.
     "redirect_trusted_origins" => [],
     // Legacy CMS path policy only; matched custom routes always preserve their URI.
     "force_lowercase" => false,

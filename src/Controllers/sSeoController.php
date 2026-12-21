@@ -28,6 +28,9 @@ use Seiger\sSeo\Support\SeoTemplateAccess;
 use Seiger\sSeo\Support\SeoSettingsAccess;
 use Seiger\sSeo\Support\SeoRedirectAccess;
 use Seiger\sSeo\Support\RedirectTarget;
+use Seiger\sSeo\Support\ManagerReturnTarget;
+use Seiger\sSeo\Support\TrustedOrigin;
+use Illuminate\Http\RedirectResponse;
 use Seiger\sSeo\Support\TemplateSettings;
 use Seiger\sSeo\Support\ResourceSeoAccess;
 use Seiger\sSeo\Support\Sitemaper;
@@ -1326,28 +1329,47 @@ class sSeoController
     }
 
     /**
-     * Updates SEO module fields and redirects back to the previous page.
+     * Save authorized resource SEO and return a manager-only Post/Redirect/Get response.
      *
      * Authorizes the requested existing resource using its owning edit permissions
      * before invoking the shared writer. Request data never enables creation mode.
-     * After updating, it redirects the user back to the previous page.
+     * Resolve navigation before writing, without trusting Referer/session origins
+     * or decoding entities. Return through mgr middleware so it can sync/save the
+     * session and attach its cookie; no raw header or process termination occurs.
      *
-     * @return void
+     * @return RedirectResponse Origin-relative 303, with a safe manager-root fallback.
      * @throws AccessDeniedHttpException When resource editing is not allowed.
+     * @throws InvalidArgumentException Before writing if the Core manager directory is invalid.
      */
     public function updateModuleFields()
     {
-        $data = request()->input('sseo', []);
-        if (!is_array($data) || !(new ResourceSeoAccess(evo()))->allows(
+        $request = request();
+        $core = evo();
+        $data = $request->input('sseo', []);
+        if (!is_array($data) || !(new ResourceSeoAccess($core))->allows(
             $data['resource_id'] ?? null, $data['resource_type'] ?? 'document'
         )) {
             throw new AccessDeniedHttpException();
         }
         $data['resource_id'] = (int)$data['resource_id'];
         $data['resource_type'] = $data['resource_type'] ?? 'document';
+        $target = ManagerReturnTarget::resolve($request, $this->managerUrl(), TrustedOrigin::configured(
+            static fn ($key, $default = null) => $core->getConfig($key, $default),
+            config('seiger.settings.sSeo.redirect_trusted_origins', [])
+        ), (int)config('seiger.settings.sSeo.manage_www', 0));
         sSeo::updateSeoFields($data);
-        header('Location: ' . htmlspecialchars_decode(back()->getTargetUrl()));
-        exit();
+        return new RedirectResponse($target, 303, ['Cache-Control' => 'no-store']);
+    }
+
+    /**
+     * Read the Core manager URL without constructing it from request headers.
+     *
+     * @return mixed Core constant, or missing configuration rejected before saving.
+     * @since 1.4.0
+     */
+    protected function managerUrl(): mixed
+    {
+        return defined('EVO_MANAGER_URL') ? constant('EVO_MANAGER_URL') : null;
     }
 
     /**

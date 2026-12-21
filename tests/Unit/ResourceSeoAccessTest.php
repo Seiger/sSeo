@@ -22,9 +22,14 @@ use Seiger\sSeo\Support\ResourceSeoAccess;
 use Seiger\sSeo\Tests\Fixtures\ResourceSeo\Context;
 use Seiger\sSeo\Tests\Fixtures\ResourceSeo\Saved;
 use Seiger\sSeo\Tests\Fixtures\ResourceSeo\Writer;
+use Seiger\sSeo\Tests\Fixtures\TemplateTransport\Context as Transport;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Session\ArraySessionHandler;
+use Illuminate\Session\Store;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 
 require_once dirname(__DIR__) . '/Fixtures/ResourceSeoContext.php';
+require_once dirname(__DIR__) . '/Fixtures/TemplateTransport.php';
 
 /**
  * Check inherited resource permissions and actual manager/event writer boundaries.
@@ -48,7 +53,8 @@ class ResourceSeoAccessTest extends TestCase
     protected function setUp(): void
     {
         $this->previous = [DB::getFacadeRoot(), Schema::getFacadeRoot(), Event::getFacadeRoot(),
-            sSeo::getFacadeRoot(), Model::getConnectionResolver(), $_SESSION ?? null];
+            sSeo::getFacadeRoot(), Model::getConnectionResolver(), $_SESSION ?? null, Transport::$settings];
+        Transport::$settings = [];
         $container = new Container();
         $this->database = new Manager($container);
         $this->database->addConnection(['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => 'seo_acl_']);
@@ -109,7 +115,8 @@ class ResourceSeoAccessTest extends TestCase
     protected function tearDown(): void
     {
         $this->database->getConnection()->disconnect();
-        [ $db, $schema, $events, $seo, $resolver, $session ] = $this->previous;
+        [ $db, $schema, $events, $seo, $resolver, $session, $settings ] = $this->previous;
+        Transport::$settings = $settings;
         DB::swap($db);
         Schema::swap($schema);
         Event::swap($events);
@@ -296,13 +303,85 @@ class ResourceSeoAccessTest extends TestCase
             'resource_id' => '42', 'base' => ['meta_title' => 'Own edit', 'resource_id' => 99, 'resource_type' => 'article'],
         ]]);
         $this->writer->stopAfterSave = true;
+        $controller = $this->getMockBuilder(sSeoController::class)->onlyMethods(['managerUrl'])->getMock();
+        $controller->method('managerUrl')->willReturn('/manager/');
         try {
-            (new sSeoController())->updateModuleFields();
+            $controller->updateModuleFields();
             $this->fail('The fixture did not stop navigation after saving.');
         } catch (Saved) {}
         $this->assertSame('Own edit', DB::table('s_seo')->where('resource_id', 42)->value('meta_title'));
         $this->assertSame('Original 99', DB::table('s_seo')->where('resource_id', 99)->value('meta_title'));
         $this->assertSame(2, DB::table('s_seo')->count());
+    }
+
+    /**
+     * Real resource writes return normally with a safe 303 and preserve unrelated rows.
+     *
+     * @param string|null $referer Browser return candidate.
+     * @param mixed $previous Session previous URL.
+     * @param string $expected Final origin-relative Location.
+     * @since 1.4.0
+     */
+    #[DataProvider('moduleReturns')]
+    public function testModuleSaveReturnsThroughResponse(string|null $referer, mixed $previous, string $expected): void
+    {
+        Transport::$settings = ['seiger.settings.sSeo.redirect_trusted_origins' => ['https://example.test']];
+        Context::$request = Request::create('https://example.test/shop/sseo/modulesave', 'POST', ['sseo' => [
+            'resource_id' => '42', 'base' => ['meta_title' => 'Saved with response'],
+        ], 'return_url' => 'https://other.test/ignored']);
+        if ($referer !== null) { Context::$request->headers->set('referer', $referer); }
+        $store = new Store('module-return-fixture', new ArraySessionHandler(120));
+        $store->put('_previous.url', $previous);
+        Context::$request->setLaravelSession($store);
+        $controller = $this->getMockBuilder(sSeoController::class)->onlyMethods(['managerUrl'])->getMock();
+        $controller->method('managerUrl')->willReturn('https://configuration.test/shop/Backend/');
+        $response = $controller->updateModuleFields();
+        self::assertInstanceOf(RedirectResponse::class, $response);
+        self::assertSame(303, $response->getStatusCode());
+        self::assertSame($expected, $response->getTargetUrl());
+        self::assertSame($expected, $response->headers->get('Location'));
+        self::assertStringContainsString('no-store', $response->headers->get('Cache-Control'));
+        self::assertSame('Saved with response', DB::table('s_seo')->where('resource_id', 42)->value('meta_title'));
+        self::assertSame('Original 99', DB::table('s_seo')->where('resource_id', 99)->value('meta_title'));
+        self::assertCount(1, $this->writer->writes);
+    }
+
+    /**
+     * Include untrusted returns and literal entities after successful authorized saves.
+     *
+     * @return array<string, array{string|null, mixed, string}> POST return scenarios.
+     * @since 1.4.0
+     */
+    public static function moduleReturns(): array
+    {
+        $root = '/shop/Backend/';
+        return ['manager editor' => ['https://example.test/shop/Backend/index.php?a=27&id=42', null, $root . 'index.php?a=27&id=42'],
+            'entities not decoded' => [$root . 'index.php?x=&amp;value=1&#13;literal', null, $root . 'index.php?x=&amp;value=1&#13;literal'],
+            'session' => [null, $root . 'index.php?a=112&id=7', $root . 'index.php?a=112&id=7'],
+            'external header wins and refuses' => ['https://other.test/shop/Backend/index.php', $root . 'session', $root],
+            'public path' => ['https://example.test/public/page', null, $root],
+            'missing' => [null, null, $root], 'malformed session' => [null, [], $root],
+            'encoded separator' => [$root . '%2fother.test', null, $root]];
+    }
+
+    /**
+     * Bad manager configuration must stop before the production SEO writer.
+     *
+     * @since 1.4.0
+     */
+    public function testModuleSaveRejectsBadManagerConfigurationBeforeWriting(): void
+    {
+        Context::$request = Request::create('/sseo/modulesave', 'POST', ['sseo' => [
+            'resource_id' => 42, 'base' => ['meta_title' => 'Must not persist'],
+        ]]);
+        $controller = $this->getMockBuilder(sSeoController::class)->onlyMethods(['managerUrl'])->getMock();
+        $controller->method('managerUrl')->willReturn('//other.test/manager/');
+        try {
+            $controller->updateModuleFields();
+            self::fail('Bad manager configuration must not produce a redirect.');
+        } catch (\InvalidArgumentException) {}
+        self::assertSame([], $this->writer->writes);
+        self::assertSame('Original 42', DB::table('s_seo')->where('resource_id', 42)->value('meta_title'));
     }
 
     /**
