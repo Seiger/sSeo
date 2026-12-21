@@ -1,10 +1,14 @@
 <?php namespace Seiger\sSeo\Livewire;
 
+use Livewire\Attributes\Locked;
 use Livewire\Component;
+use Seiger\sSeo\Support\ManagerAccess;
 
 class ModulePanel extends Component
 {
+    #[Locked]
     public array $rawTabs = [];
+    #[Locked]
     public array $context = [];
     public string $activeTab = 'dashboard';
 
@@ -20,8 +24,15 @@ class ModulePanel extends Component
         $this->activeTab = $this->normalizeTab($tab);
     }
 
+    /** Filter navigation again after Livewire hydration and direct activeTab updates. @since 2.0.0 */
     public function render()
     {
+        ManagerAccess::requireTab('dashboard');
+        $this->rawTabs = array_values(array_filter($this->rawTabs, static fn (array $tab): bool =>
+            ManagerAccess::allows($tab['key'] ?? '')
+        ));
+        $this->activeTab = $this->normalizeTab($this->activeTab);
+
         return view('sSeo::livewire.module-panel', [
             'tabs' => $this->navigationTabs(),
             'activeTab' => $this->activeTab,

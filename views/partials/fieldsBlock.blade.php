@@ -137,4 +137,4 @@
     </div>
 </div>
 
-<input type="hidden" name="sseo[{{ $fieldLang }}][domain_key]" value="{{ evo()->getConfig('site_key', 'default') }}">
+<input type="hidden" name="sseo[{{ $fieldLang }}][domain_key]" value="{{ $domain_key ?? evo()->getConfig('site_key', 'default') }}">

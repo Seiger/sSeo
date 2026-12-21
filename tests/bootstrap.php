@@ -23,3 +23,12 @@ if (!class_exists(EvolutionCMS\ServiceProvider::class)) {
 }
 
 $package->register(true);
+
+// Match the Core text helper without booting a manager session or registering global evo().
+if (!function_exists('removeSanitizeSeed')) {
+    /** Strip the fixture's Core seed from submitted editor text. @since 2.0.0 */
+    function removeSanitizeSeed(string $value): string
+    {
+        return defined('EVO_SANITIZE_SEED') ? str_replace(EVO_SANITIZE_SEED, '', $value) : $value;
+    }
+}

@@ -34,7 +34,7 @@ final class EvoUiCompatibilityMatrixContractTest extends TestCase
 
         foreach ([
             '<x-evo::table.livewire',
-            '<livewire:evo-ui.form',
+            '<livewire:sseo.settings-form',
             '<livewire:sseo.meta-templates-editor',
             '<livewire:sseo.robots-editor',
             'window.EvoUI.form.isDirty()',
@@ -123,18 +123,18 @@ final class EvoUiCompatibilityMatrixContractTest extends TestCase
             'use EvoUI\\Support\\RichTextEditor;',
             'data-sseo-robots-code',
             'data-sseo-robots-editor-key',
-            "{{ \$item['content'] ?? '' }}</textarea>",
+            "{{ \$contents[\$index] ?? '' }}</textarea>",
             'evo-ui-textarea--code',
             'window.CodeMirror.fromTextArea',
             'delete window.myCodeMirrors[key]',
-            'file_put_contents($path, $content)',
+            'RobotsFiles::save(',
         ] as $marker) {
             $this->assertStringContainsString($marker, $robots);
         }
 
         foreach ([
-            "str_starts_with(\$key, 'sseo_')",
-            "DB::table('system_settings')->updateOrInsert",
+            "ManagerTemplates::snapshot()",
+            "ManagerTemplates::save(",
             'data-sseo-meta-templates-editor',
             'evo-ui-form-section',
             'wire:model.blur="{{ $model }}"',

@@ -43,7 +43,7 @@ final class AnalyticsSettingsFormContractTest extends TestCase
 
     public function test_runtime_builder_keeps_base_form_when_multisite_is_not_available(): void
     {
-        $built = AnalyticsSettingsForm::make($this->form);
+        $built = AnalyticsSettingsForm::make($this->form, []);
 
         $this->assertSame($this->form, $built);
     }
@@ -53,7 +53,7 @@ final class AnalyticsSettingsFormContractTest extends TestCase
         $source = (string) file_get_contents(dirname(__DIR__, 2) . '/src/Support/AnalyticsSettingsForm.php');
 
         $this->assertStringContainsString("evo()->getConfig('check_sMultisite', false)", $source);
-        $this->assertStringContainsString('\\Seiger\\sMultisite\\Models\\sMultisite::class', $source);
+        $this->assertStringContainsString('\\Seiger\\sMultisite\\Models\\sMultisite::all()', $source);
         $this->assertStringContainsString("'label' => \$label . ' (' . \$key . ')'", $source);
         $this->assertStringContainsString("'icon' => 'chart-line'", $source);
         $this->assertStringContainsString("'span' => 12", $source);

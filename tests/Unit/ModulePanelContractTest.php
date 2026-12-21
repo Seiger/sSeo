@@ -101,7 +101,7 @@ final class ModulePanelContractTest extends TestCase
         $this->assertStringContainsString('evo-ui-modal-backdrop', $panel);
         $this->assertStringContainsString("sSeo::module.dashboard", $panel);
         $this->assertStringContainsString("'activity' => \$context['activity'] ?? []", $panel);
-        $this->assertStringContainsString('<livewire:evo-ui.form', $panel);
+        $this->assertStringContainsString('<livewire:sseo.settings-form', $panel);
         $this->assertStringContainsString('<livewire:sseo.robots-editor', $panel);
     }
 

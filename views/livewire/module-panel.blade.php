@@ -101,8 +101,8 @@
                 <livewire:sseo.meta-templates-editor
                     wire:key="sseo-meta-templates-editor-{{ $activeTab }}"
                 />
-            @elseif(in_array($preset, ['sseo.analytics', 'sseo.settings'], true))
-                <livewire:evo-ui.form
+            @elseif($preset === 'sseo.settings')
+                <livewire:sseo.settings-form
                     :preset="$preset"
                     wire:key="evo-ui-form-{{ $preset }}-{{ $activeTab }}"
                 />

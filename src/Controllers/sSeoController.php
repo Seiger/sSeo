@@ -2,7 +2,8 @@
 
 use Carbon\Carbon;
 use EvolutionCMS\Models\SiteContent;
-use Illuminate\Support\Facades\DB;
+use Illuminate\Http\RedirectResponse;
+use InvalidArgumentException;
 use Seiger\sArticles\Models\sArticle;
 use Seiger\sCommerce\Models\sProduct;
 use Seiger\sLang\Facades\sLang;
@@ -10,7 +11,19 @@ use Seiger\sMultisite\Models\sMultisite;
 use Seiger\sSeo\Facades\sSeo;
 use Seiger\sSeo\Models\sRedirect;
 use Seiger\sSeo\Models\sSeoModel;
-use Seiger\sSeo\Support\AnalyticsIdParser;
+use Seiger\sSeo\Support\ManagerAccess;
+use Seiger\sSeo\Support\ManagerReturnTarget;
+use Seiger\sSeo\Support\ManagerSettings;
+use Seiger\sSeo\Support\ManagerTemplates;
+use Seiger\sSeo\Support\RedirectTarget;
+use Seiger\sSeo\Support\ResourceSeoAccess;
+use Seiger\sSeo\Support\RobotsFiles;
+use Seiger\sSeo\Support\SeoTextConflictException;
+use Seiger\sSeo\Support\SettingsConflictException;
+use Seiger\sSeo\Support\TrustedOrigin;
+use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
+use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
+use Symfony\Component\HttpKernel\Exception\UnprocessableEntityHttpException;
 use Seiger\sSeo\Support\Sitemaper;
 use View;
 
@@ -21,12 +34,15 @@ use View;
  */
 class sSeoController
 {
-    protected const SETTINGS_FILE = 'custom/config/seiger/settings/sSeo.php';
-
+    /** Build a manager shell containing only accessible tabs and activity. @since 2.0.0 */
     public function module(?string $activeTab = null)
     {
+        ManagerAccess::requireTab('dashboard');
         $tabs = collect(config('sseo.module.tabs', []))
             ->filter(function (array $tab): bool {
+                if (!ManagerAccess::allows($tab['key'] ?? '')) {
+                    return false;
+                }
                 $setting = (string) ($tab['setting'] ?? '');
                 $cmsSetting = (string) ($tab['cms_setting'] ?? '');
 
@@ -103,6 +119,7 @@ class sSeoController
         ];
     }
 
+    /** Restrict the activity feed to data visible to this manager. @since 2.0.0 */
     protected function dashboardActivity(array $sitemaps): array
     {
         $activity = [];
@@ -121,21 +138,23 @@ class sSeoController
         }
 
         try {
-            sRedirect::query()
-                ->latest('updated_at')
-                ->limit(12)
-                ->get()
-                ->each(function (sRedirect $redirect) use (&$activity): void {
-                    $updatedAt = optional($redirect->updated_at);
+            if (ManagerAccess::allows('redirects')) {
+                sRedirect::query()
+                    ->latest('updated_at')
+                    ->limit(12)
+                    ->get()
+                    ->each(function (sRedirect $redirect) use (&$activity): void {
+                        $updatedAt = optional($redirect->updated_at);
 
-                    $activity[] = [
-                        'icon' => 'refresh-cw',
-                        'label' => __('sSeo::global.activity_redirect_updated'),
-                        'summary' => trim((string) $redirect->old_url) . ' -> ' . trim((string) $redirect->new_url),
-                        'meta' => $updatedAt->format('j M Y H:i') ?: __('sSeo::global.none'),
-                        'timestamp' => $updatedAt->timestamp ?? 1,
-                    ];
-                });
+                        $activity[] = [
+                            'icon' => 'refresh-cw',
+                            'label' => __('sSeo::global.activity_redirect_updated'),
+                            'summary' => trim((string) $redirect->old_url) . ' -> ' . trim((string) $redirect->new_url),
+                            'meta' => $updatedAt->format('j M Y H:i') ?: __('sSeo::global.none'),
+                            'timestamp' => $updatedAt->timestamp ?? 1,
+                        ];
+                    });
+            }
         } catch (\Throwable) {
             // Dashboard must stay available while migrations are being installed.
         }
@@ -146,6 +165,9 @@ class sSeoController
                 ->limit(12)
                 ->get()
                 ->each(function (sSeoModel $seo) use (&$activity): void {
+                    if (!(new ResourceSeoAccess(evo()))->allows($seo->resource_id, $seo->resource_type)) {
+                        return;
+                    }
                     $updatedAt = optional($seo->updated_at);
                     $resource = trim((string) $seo->resource_type) . ' #' . (int) $seo->resource_id;
 
@@ -176,372 +198,103 @@ class sSeoController
         return $this->moduleTabRedirect('redirects');
     }
 
-    /**
-     * Prepare the templates for editing and return the view.
-     *
-     * This method initializes the templates for SEO fields, including the document's meta title, description,
-     * and keywords. If the `sCommerce` module is enabled, additional templates for product and category pages
-     * are added. The method then prepares a code editor for these templates using the `textEditor` method.
-     * Finally, it returns the view with the editor configurations and the templates to be edited.
-     *
-     * @return \Illuminate\View\View The view for editing SEO templates, including the code editor for the templates.
-     */
+    /** Open the templates editor in the module shell. @since 2.0.0 */
     public function templates()
     {
         return $this->moduleTabRedirect('templates');
     }
 
-    /**
-     * Update SEO templates in the system settings.
-     *
-     * This method processes the POST request containing the template data. For each template,
-     * it checks if the key starts with 'sseo_' (indicating an SEO template setting). It then sanitizes
-     * the value, updates the corresponding setting in the database, and also updates the system configuration.
-     * After processing the templates, it clears the cache and redirects back with a success message.
-     *
-     * @return \Illuminate\Http\RedirectResponse The response after updating the templates,
-     *         including a redirect with a success message.
-     */
-    public function updateTemplates()
+    /** Accept versioned templates fields from manager forms. @since 2.0.0 */
+    public function updateTemplates(): RedirectResponse
     {
-        $templates = request()->post();
-
-        foreach ($templates as $key => $value) {
-            if (str_starts_with($key, 'sseo_')) {
-                $value = removeSanitizeSeed($value);
-                DB::table('system_settings')->updateOrInsert(
-                    ['setting_name' => $key],
-                    ['setting_value' => $value]
-                );
-                evo()->setConfig($key, $value);
-            }
-        }
-
-        evo()->clearCache('full');
-        return redirect()->back()->with('success', __('sSeo::global.success_updated'));
+        return $this->saveEditor('templates');
     }
 
-    /**
-     * Retrieves the robots.txt file for the current site or multisite setup.
-     *
-     * This method checks if the `sMultisite` configuration is enabled and retrieves the `robots.txt`
-     * file for each site in the multisite setup. If the multisite is not enabled, it checks for the
-     * existence of a single `robots.txt` file for the current site. The method also prepares the necessary
-     * data for rendering a code editor, specifically `Codemirror`, for editing the robots.txt file(s).
-     *
-     * - If multisite is enabled, it fetches the corresponding `robots.txt` files for each site.
-     * - If multisite is disabled, it retrieves the `robots.txt` file for the current site.
-     * - In both cases, the file's path is checked, and if the file exists, it's assigned to the `$robots` variable.
-     * - A `Codemirror` editor instance is prepared for editing the robots.txt files.
-     *
-     * @return \Illuminate\View\View The view with the robots.txt file(s), site data, and code editor instance.
-     */
+    /** Open the robots editor in the module shell. @since 2.0.0 */
     public function robots()
     {
         return $this->moduleTabRedirect('robots');
     }
 
-    /**
-     * Update the content of the robots.txt file.
-     *
-     * This method handles the update of the robots.txt file by taking the
-     * content passed from the request, validating that it is not empty,
-     * and then writing it to the `robots.txt` file. If the input is empty,
-     * it redirects the user back with an error message. Otherwise, it writes
-     * the content to the file and returns a success message.
-     *
-     * @return \Illuminate\Http\RedirectResponse
-     */
-    public function updateRobots()
+    /** Accept versioned robots fields from manager forms. @since 2.0.0 */
+    public function updateRobots(): RedirectResponse
     {
-        if (evo()->getConfig('check_sMultisite', false)) {
-            $sites = sMultisite::all();
-            if ($sites->isEmpty()) {
-                $robots = request()->input('robots', '');
-
-                if (empty($robots)) {
-                    return redirect()->back()->with('error', trans('sSeo::global.robots_text_empty'));
-                }
-
-                file_put_contents(EVO_BASE_PATH . 'robots.txt', $robots);
-            } else {
-                foreach ($sites as $site) {
-                    if (!is_dir(EVO_STORAGE_PATH . $site->key)) {
-                        mkdir(EVO_STORAGE_PATH . $site->key, octdec(evo()->getConfig('new_folder_permissions', '0777')), true);
-                        chmod(EVO_STORAGE_PATH . $site->key, octdec(evo()->getConfig('new_folder_permissions', '0777')));
-                    }
-
-                    $robots = request()->input($site->key . '_robots', '');
-                    file_put_contents(EVO_STORAGE_PATH . $site->key . DIRECTORY_SEPARATOR . 'robots.txt', $robots);
-                }
-            }
-        } else {
-            $robots = request()->input('robots', '');
-
-            if (empty($robots)) {
-                return redirect()->back()->with('error', trans('sSeo::global.robots_text_empty'));
-            }
-
-            file_put_contents(EVO_BASE_PATH . 'robots.txt', $robots);
-        }
-
-        return redirect()->back()->with('success', trans('sSeo::global.success_updated'));
+        return $this->saveEditor('robots');
     }
 
-    /**
-     * Returns the view for the configure page.
-     *
-     * @return mixed The view for the configure page.
-     */
+    /** Open the configure editor in the module shell. @since 2.0.0 */
     public function configure()
     {
         return $this->moduleTabRedirect('configure');
     }
 
-    /**
-     * Returns the view for the analytics page.
-     */
+    /** Accept versioned configure fields from manager forms. @since 2.0.0 */
+    public function updateConfigure(): RedirectResponse
+    {
+        return $this->saveEditor('configure');
+    }
+
+    /** Open the analytics editor in the module shell. @since 2.0.0 */
     public function analytics()
     {
         return $this->moduleTabRedirect('configure');
     }
 
-    protected function moduleTabRedirect(string $tab)
+    /** Accept versioned analytics fields from manager forms. @since 2.0.0 */
+    public function updateAnalytics(): RedirectResponse
     {
-        $url = sSeo::route('sSeo.module');
+        return $this->saveEditor('analytics');
+    }
 
+    /** Share Livewire validation and persistence with the original POST endpoints. @since 2.0.0 */
+    private function saveEditor(string $tab): RedirectResponse
+    {
+        ManagerAccess::requireWrite($tab);
+        $input = request()->post();
+        $versionKey = $tab === 'robots' ? '_sseo_versions' : '_sseo_settings_versions';
+        $versions = $input[$versionKey] ?? null;
+        unset($input['_token'], $input[$versionKey]);
+        try {
+            match ($tab) {
+                'robots' => RobotsFiles::save($input, $versions),
+                'templates' => ManagerTemplates::save($input, $versions),
+                'configure', 'analytics' => (new ManagerSettings())->save($input, $versions, $tab),
+            };
+        } catch (SettingsConflictException|SeoTextConflictException $exception) {
+            $key = match ($tab) {
+                'templates' => 'templates_conflict',
+                'robots' => 'seo_file_conflict',
+                default => 'settings_conflict',
+            };
+            throw new ConflictHttpException(__('sSeo::global.' . $key), $exception);
+        } catch (InvalidArgumentException $exception) {
+            $key = match ($tab) {
+                'templates' => 'templates_invalid',
+                'robots' => 'seo_file_invalid_input',
+                'analytics' => 'analytics_invalid_input',
+                default => 'settings_invalid_input',
+            };
+            throw new UnprocessableEntityHttpException(__('sSeo::global.' . $key), $exception);
+        }
+        return $this->moduleTabRedirect($tab === 'analytics' ? 'configure' : $tab, 303);
+    }
+
+    /** Always return to a local, named module route, independent of Referer. @since 2.0.0 */
+    protected function moduleTabRedirect(string $tab, int $status = 302): RedirectResponse
+    {
+        $module = sSeo::route('sSeo.module');
+        $url = parse_url($module, PHP_URL_PATH);
+        $query = parse_url($module, PHP_URL_QUERY);
+        if (!is_string($url) || !str_starts_with($url, '/') || RedirectTarget::normalize($url) !== $url) {
+            throw new InvalidArgumentException('Invalid manager module route.');
+        }
+        if (is_string($query) && preg_match('/\Aa=[0-9]+\z/', $query)) {
+            $url .= '?' . $query;
+        }
         if ($tab !== 'dashboard') {
             $url .= (str_contains($url, '?') ? '&' : '?') . 'tab=' . rawurlencode($tab);
         }
-
-        return redirect()->to($url);
-    }
-
-    /**
-     * Updates the configure file with the new values.
-     *
-     * @return \Illuminate\Http\RedirectResponse The redirect response to the previous page.
-     */
-    public function updateConfigure()
-    {
-        $noindexGet = array_map('trim', explode(',', (string)request()->get('noindex_get', '')));
-
-        $updates = [
-            'meta_tags_mode' => (string)request()->get('meta_tags_mode', 'replace'),
-            'manage_www' => (int)request()->integer('manage_www'),
-            'paginates_get' => (string)request()->get('paginates_get', 'page'),
-            'noindex_get' => $noindexGet,
-            'redirects_enabled' => (int)request()->integer('redirects_enabled'),
-            'generate_sitemap' => (int)request()->integer('generate_sitemap'),
-            'product_attribute_aliases' => array_values(array_filter(array_map('trim', explode(',', (string)request()->get('product_attribute_aliases', ''))))),
-        ];
-
-        return $this->saveSettings($updates);
-    }
-
-    /**
-     * Update analytics settings (GTM + GA4) with strict validation.
-     *
-     * @return \Illuminate\Http\RedirectResponse
-     */
-    public function updateAnalytics()
-    {
-        $updates = [];
-        $invalidTokens = [];
-
-        if (evo()->getConfig('check_sMultisite', false)) {
-            $sites = sMultisite::all();
-            if ($sites->isEmpty()) {
-                $rawGtm = (string)request()->get('gtm_container_id', '');
-                $rawGa4 = (string)request()->get('ga4_measurement_id', '');
-
-                $gtm = AnalyticsIdParser::parseGtmStrict($rawGtm);
-                $ga4 = AnalyticsIdParser::parseGa4Strict($rawGa4);
-
-                $invalidTokens = array_merge($invalidTokens, $gtm['invalid'], $ga4['invalid']);
-                $updates['gtm_container_id'] = implode(', ', $gtm['valid']);
-                $updates['ga4_measurement_id'] = implode(', ', $ga4['valid']);
-            } else {
-                foreach ($sites as $site) {
-                    $siteKey = (string)$site->key;
-                    if ($siteKey === '') continue;
-
-                    $rawGtm = (string)request()->get($siteKey . '_gtm_container_id', '');
-                    $rawGa4 = (string)request()->get($siteKey . '_ga4_measurement_id', '');
-
-                    $gtm = AnalyticsIdParser::parseGtmStrict($rawGtm);
-                    $ga4 = AnalyticsIdParser::parseGa4Strict($rawGa4);
-
-                    foreach ($gtm['invalid'] as $tok) {
-                        $invalidTokens[] = $siteKey . ': ' . $tok;
-                    }
-                    foreach ($ga4['invalid'] as $tok) {
-                        $invalidTokens[] = $siteKey . ': ' . $tok;
-                    }
-
-                    $updates[$siteKey . '_gtm_container_id'] = implode(', ', $gtm['valid']);
-                    $updates[$siteKey . '_ga4_measurement_id'] = implode(', ', $ga4['valid']);
-                }
-            }
-        } else {
-            $rawGtm = (string)request()->get('gtm_container_id', '');
-            $rawGa4 = (string)request()->get('ga4_measurement_id', '');
-
-            $gtm = AnalyticsIdParser::parseGtmStrict($rawGtm);
-            $ga4 = AnalyticsIdParser::parseGa4Strict($rawGa4);
-
-            $invalidTokens = array_merge($invalidTokens, $gtm['invalid'], $ga4['invalid']);
-            $updates['gtm_container_id'] = implode(', ', $gtm['valid']);
-            $updates['ga4_measurement_id'] = implode(', ', $ga4['valid']);
-        }
-
-        $invalidTokens = array_values(array_unique(array_filter(array_map('trim', $invalidTokens))));
-        if (!empty($invalidTokens)) {
-            return redirect()->back()
-                ->withInput()
-                ->with('error', __('sSeo::global.analytics_invalid_ids', ['ids' => implode(', ', $invalidTokens)]));
-        }
-
-        return $this->saveSettings($updates);
-    }
-
-    /**
-     * Persist sSeo settings into the config file (keeps existing keys).
-     *
-     * @param array<string, mixed> $updates
-     * @return \Illuminate\Http\RedirectResponse
-     */
-    protected function saveSettings(array $updates)
-    {
-        $path = EVO_CORE_PATH . self::SETTINGS_FILE;
-
-        if (!$this->ensureSettingsDir($path) || !$this->canWriteSettingsFile($path)) {
-            return redirect()->back()->with('error', __('sSeo::global.not_writable', ['file' => $path]));
-        }
-
-        $current = $this->loadSettingsArray($path);
-
-        $settings = array_merge($current, $updates);
-
-        $preferred = [
-            'meta_tags_mode',
-            'manage_www',
-            'paginates_get',
-            'noindex_get',
-            'redirects_enabled',
-            'generate_sitemap',
-            'product_attribute_aliases',
-            'gtm_container_id',
-            'ga4_measurement_id',
-        ];
-
-        $ordered = [];
-        foreach ($preferred as $key) {
-            if (array_key_exists($key, $settings)) {
-                $ordered[$key] = $settings[$key];
-                unset($settings[$key]);
-            }
-        }
-        if (!empty($settings)) {
-            ksort($settings);
-            foreach ($settings as $k => $v) {
-                $ordered[$k] = $v;
-            }
-        }
-
-        file_put_contents($path, $this->dumpSettingsPhp($ordered));
-
-        evo()->clearCache('full');
-        return redirect()->back()->with('success', __('sSeo::global.success_updated'));
-    }
-
-    protected function ensureSettingsDir(string $path): bool
-    {
-        $dir = dirname($path);
-        if (is_dir($dir)) {
-            return true;
-        }
-        return @mkdir($dir, octdec(evo()->getConfig('new_folder_permissions', '0777')), true) || is_dir($dir);
-    }
-
-    protected function canWriteSettingsFile(string $path): bool
-    {
-        if (is_file($path)) {
-            return is_writable($path);
-        }
-
-        return is_writable(dirname($path));
-    }
-
-    protected function loadSettingsArray(string $path): array
-    {
-        if (is_file($path)) {
-            $arr = require $path;
-            return is_array($arr) ? $arr : [];
-        }
-        return [];
-    }
-
-    /**
-     * @param array<string, mixed> $settings
-     */
-    protected function dumpSettingsPhp(array $settings): string
-    {
-        $out = "<?php return [\n";
-        foreach ($settings as $key => $value) {
-            $out .= "\t" . $this->dumpString((string)$key) . ' => ' . $this->dumpValue($value, 1) . ",\n";
-        }
-        $out .= "];\n";
-        return $out;
-    }
-
-    protected function dumpValue(mixed $value, int $indent): string
-    {
-        if (is_array($value)) {
-            return $this->dumpArray($value, $indent);
-        }
-        if (is_bool($value)) {
-            return $value ? 'true' : 'false';
-        }
-        if (is_int($value) || is_float($value)) {
-            return (string)$value;
-        }
-        if ($value === null) {
-            return 'null';
-        }
-        return $this->dumpString((string)$value);
-    }
-
-    protected function dumpArray(array $value, int $indent): string
-    {
-        $pad = str_repeat("\t", $indent);
-        $padInner = str_repeat("\t", $indent + 1);
-
-        if ($value === []) {
-            return '[]';
-        }
-
-        $isAssoc = array_keys($value) !== range(0, count($value) - 1);
-        $out = "[\n";
-        foreach ($value as $k => $v) {
-            $out .= $padInner;
-            if ($isAssoc) {
-                $out .= $this->dumpString((string)$k) . ' => ';
-            }
-            $out .= $this->dumpValue($v, $indent + 1) . ",\n";
-        }
-        $out .= $pad . ']';
-        return $out;
-    }
-
-    protected function dumpString(string $value): string
-    {
-        $value = str_replace(
-            ["\\", "\"", "\r", "\n", "\t"],
-            ["\\\\", "\\\"", "\\r", "\\n", "\\t"],
-            $value
-        );
-        return '"' . $value . '"';
+        return new RedirectResponse($url, $status, ['Cache-Control' => 'no-store']);
     }
 
     /**
@@ -851,20 +604,36 @@ class sSeoController
         file_put_contents($file, $sitemap);
     }
 
-    /**
-     * Updates SEO module fields and redirects back to the previous page.
-     *
-     * This method retrieves SEO field data from the request input and updates
-     * the corresponding fields using `sSeo::updateSeoFields()`. After updating,
-     * it redirects the user back to the previous page.
-     *
-     * @return void
-     */
+    /** Check the exact resource before writing and return to a trusted manager location. @since 2.0.0 */
     public function updateModuleFields()
     {
-        sSeo::updateSeoFields(request()->input('sseo', []));
-        header('Location: ' . htmlspecialchars_decode(back()->getTargetUrl()));
-        exit();
+        $request = request();
+        $core = evo();
+        $data = $request->post('sseo', []);
+        if (!is_array($data) || !(new ResourceSeoAccess($core))->allows(
+            $data['resource_id'] ?? null, $data['resource_type'] ?? 'document'
+        )) {
+            throw new AccessDeniedHttpException();
+        }
+        $data['resource_id'] = (int)$data['resource_id'];
+        $data['resource_type'] = $data['resource_type'] ?? 'document';
+        $target = ManagerReturnTarget::resolve($request, $this->managerUrl(), TrustedOrigin::configured(
+            static fn ($key, $default = null) => $core->getConfig($key, $default),
+            config('seiger.settings.sSeo.redirect_trusted_origins', [])
+        ), (int)config('seiger.settings.sSeo.manage_www', 0));
+        sSeo::updateSeoFields($data);
+        return new RedirectResponse($target, 303, ['Cache-Control' => 'no-store']);
+    }
+
+    /**
+     * Read the Core manager URL without constructing it from request headers.
+     *
+     * @return mixed Core constant, or missing configuration rejected before saving.
+     * @since 1.4.0
+     */
+    protected function managerUrl(): mixed
+    {
+        return defined('EVO_MANAGER_URL') ? constant('EVO_MANAGER_URL') : null;
     }
 
     /**

@@ -1,10 +1,12 @@
 <?php namespace Seiger\sSeo\Support;
 
+/** Build analytics inputs from the registered sites. @since 2.0.0 */
 class AnalyticsSettingsForm
 {
-    public static function make(array $base): array
+    /** Expand only the site keys supplied by the manager registry. @since 2.0.0 */
+    public static function make(array $base, ?array $sites = null): array
     {
-        $sites = self::sites();
+        $sites ??= self::sites();
 
         if ($sites === []) {
             return $base;
@@ -26,48 +28,20 @@ class AnalyticsSettingsForm
         return $base;
     }
 
-    protected static function sites(): array
+    /** Load the same validated registry for display and persistence. @since 2.0.0 */
+    public static function sites(): array
     {
-        if (!function_exists('evo')) {
+        if (!function_exists('evo') || !evo()->getConfig('check_sMultisite', false)) {
             return [];
         }
 
-        try {
-            if (!evo()->getConfig('check_sMultisite', false)) {
-                return [];
-            }
-        } catch (\Throwable) {
-            return [];
+        $sites = [];
+        foreach (\Seiger\sMultisite\Models\sMultisite::all() as $site) {
+            $sites[] = ['key' => $site->key, 'site_name' => (string) ($site->site_name ?? '')];
         }
+        SettingsFormState::fields('analytics', array_column($sites, 'key'));
 
-        $model = \Seiger\sMultisite\Models\sMultisite::class;
-
-        if (!class_exists($model)) {
-            return [];
-        }
-
-        $sites = $model::all();
-
-        if (!is_iterable($sites)) {
-            return [];
-        }
-
-        $out = [];
-
-        foreach ($sites as $site) {
-            $key = trim((string) ($site->key ?? ''));
-
-            if ($key === '') {
-                continue;
-            }
-
-            $out[] = [
-                'key' => $key,
-                'site_name' => (string) ($site->site_name ?? ''),
-            ];
-        }
-
-        return $out;
+        return $sites;
     }
 
     protected static function fields(string $prefix = ''): array

@@ -1,58 +1,64 @@
 <?php namespace Seiger\sSeo\Livewire;
 
-use Illuminate\Support\Facades\DB;
+use InvalidArgumentException;
+use Livewire\Attributes\Locked;
 use Livewire\Component;
-use Seiger\sLang\Facades\sLang;
+use Seiger\sSeo\Support\ManagerAccess;
+use Seiger\sSeo\Support\ManagerTemplates;
+use Seiger\sSeo\Support\SettingsConflictException;
 
+/** Keep the template schema on the server and expose only text for editing. @since 2.0.0 */
 class MetaTemplatesEditor extends Component
 {
-    public array $sections = [];
+    #[Locked]
+    public array $versions = [];
+    public array $values = [];
     public bool $saved = false;
 
-    public function mount(): void
+    /** Check current template permissions on each request. @since 2.0.0 */
+    public function boot(): void
     {
-        $this->sections = $this->templateSections();
+        ManagerAccess::requireTab('templates');
     }
 
+    /** Read values and versions together. @since 2.0.0 */
+    public function mount(): void
+    {
+        $this->loadValues();
+    }
+
+    /** Refresh the version baseline only after a successful save. @since 2.0.0 */
+    private function loadValues(): void
+    {
+        $state = ManagerTemplates::snapshot();
+        $this->values = $state['input'];
+        $this->versions = $state['versions'];
+    }
+
+    /** Preserve drafts on validation failures and concurrent edits. @since 2.0.0 */
     public function save(): void
     {
+        $this->resetErrorBag();
         $this->saved = false;
-
-        foreach ($this->sections as $section) {
-            foreach ((array) ($section['fields'] ?? []) as $field) {
-                $key = (string) ($field['key'] ?? '');
-
-                if (!str_starts_with($key, 'sseo_')) {
-                    continue;
-                }
-
-                $value = (string) ($field['value'] ?? '');
-                if (function_exists('removeSanitizeSeed')) {
-                    $value = removeSanitizeSeed($value);
-                }
-
-                DB::table('system_settings')->updateOrInsert(
-                    ['setting_name' => $key],
-                    ['setting_value' => $value]
-                );
-
-                if (function_exists('evo')) {
-                    evo()->setConfig($key, $value);
-                }
-            }
-        }
-
-        if (function_exists('evo')) {
-            evo()->clearCache('full');
+        try {
+            ManagerTemplates::save($this->values, $this->versions);
+            $this->loadValues();
+        } catch (InvalidArgumentException) {
+            $this->addError('templates', __('sSeo::global.templates_invalid'));
+            return;
+        } catch (SettingsConflictException) {
+            $this->addError('templates', __('sSeo::global.templates_conflict'));
+            return;
         }
 
         $this->saved = true;
         $this->dispatch('sseo:templates.saved');
     }
 
+    /** Render server-owned field keys and labels. @since 2.0.0 */
     public function render()
     {
-        return view('sSeo::livewire.meta-templates-editor');
+        return view('sSeo::livewire.meta-templates-editor', ['sections' => $this->templateSections()]);
     }
 
     protected function templateSections(): array
@@ -101,21 +107,13 @@ class MetaTemplatesEditor extends Component
             'label' => $label,
             'help' => $help,
             'hint' => $default,
-            'value' => (string) $this->evoConfig($key, $default),
         ];
     }
 
+    /** Use the same configured languages as the writer. @since 2.0.0 */
     protected function langs(): array
     {
-        if (!$this->evoConfig('check_sLang', false)) {
-            return ['base'];
-        }
-
-        try {
-            return array_values((array) sLang::langConfig());
-        } catch (\Throwable) {
-            return ['base'];
-        }
+        return ManagerTemplates::languages();
     }
 
     protected function productPlaceholders(): string

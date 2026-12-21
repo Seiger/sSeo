@@ -69,6 +69,23 @@ Localized documentation lives in `docs/`:
 
 Each language contains a user guide and a developer guide for the evo-ui + Livewire manager module.
 
+## Manager access in 2.x
+
+Run `php artisan migrate` from `core/` after upgrading. A single migration registers the four manager permissions and grants new ones to administrator role 1. Existing grants and revocations are preserved. Other manager roles need `access_permissions` and the relevant permission below.
+
+| Editor | Permission |
+| --- | --- |
+| Settings and analytics | `sseo.manage_settings` |
+| Redirects | `sseo.manage_redirects` |
+| Meta templates | `sseo.manage_templates` and `sseo_pro` enabled |
+| robots.txt | `sseo.manage_files` |
+
+Document, product and article SEO fields follow the permissions of the resource being edited. The global editor permissions do not grant resource access.
+
+The Evo UI form and Livewire editors use the manager session CSRF token. Reload open editors after an upgrade. Settings and meta templates check only the fields you changed. If a save conflicts, copy your edits before reloading and compare with the current values. Each robots.txt file is replaced atomically. A later I/O failure can leave earlier files saved.
+
+SEO template snippets are disabled by default. Add only trusted snippet names to `template_snippet_allowlist` in `core/custom/config/seiger/settings/sSeo.php`. Both this list and `redirect_trusted_origins` are managed in the configuration file.
+
 ## Testing
 
 Run from a source checkout with PHP 8.4+, PDO SQLite and Composer.

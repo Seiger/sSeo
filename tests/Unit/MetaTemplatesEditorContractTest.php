@@ -31,9 +31,9 @@ final class MetaTemplatesEditorContractTest extends TestCase
         $panel = $this->read('views/livewire/module-panel.blade.php');
 
         $this->assertStringContainsString('class MetaTemplatesEditor extends Component', $component);
-        $this->assertStringContainsString("DB::table('system_settings')->updateOrInsert", $component);
-        $this->assertStringContainsString("str_starts_with(\$key, 'sseo_')", $component);
-        $this->assertStringContainsString('removeSanitizeSeed($value)', $component);
+        $this->assertStringContainsString("ManagerTemplates::save(", $component);
+        $this->assertStringContainsString("ManagerTemplates::snapshot()", $component);
+        $this->assertStringContainsString('#[Locked]', $component);
         $this->assertStringContainsString("\$key = 'sseo_' . \$name . '_' . \$type . '_' . \$lang;", $component);
         $this->assertStringContainsString("'hint' => \$default", $component);
         $this->assertStringContainsString("\$sections[] = \$this->resourceSection('product'", $component);

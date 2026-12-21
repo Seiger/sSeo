@@ -5,6 +5,10 @@
 
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Str;
+use Seiger\sSeo\Support\ManagerAccess;
+use Seiger\sSeo\Support\RedirectTarget;
+use Seiger\sSeo\Support\ResourceSeoAccess;
+use Seiger\sSeo\Support\ResourceSeoPayload;
 use Seiger\sCommerce\Facades\sCommerce;
 use Seiger\sSeo\Facades\sSeo;
 use Seiger\sSeo\Models\sRedirect;
@@ -143,8 +147,12 @@ Event::listen('evolution.OnPageNotFound', function () {
         $redirect = sRedirect::whereIn('site_key', [$siteKey, 'all'])->where('old_url', $requestUri)->first();
 
         if ($redirect) {
-            header('Location: ' . $redirect->new_url, true, $redirect->type);
-            exit;
+            $target = RedirectTarget::normalize($redirect->new_url);
+            $status = filter_var($redirect->type, FILTER_VALIDATE_INT);
+            if ($target !== null && in_array($status, [301, 302, 307], true)) {
+                header('Location: ' . $target, true, $status);
+                exit;
+            }
         }
     }
 
@@ -193,18 +201,28 @@ Event::listen('evolution.OnWebPagePrerender', function() {
  * Render SEO Fields
  */
 Event::listen('evolution.OnRenderSeoFields', function($params) {
+    if (!(new ResourceSeoAccess(evo()))->allows($params['id'] ?? null, $params['type'] ?? 'document')) {
+        return;
+    }
     $id = intval($params['id'] ?? 0);
     $type = $params['type'] ?? 'document';
     $lang = $params['lang'] ?? 'base';
     evo()->setConfig('lang', $lang);
 
     if ($id > 0) {
-        $fields = sSeoModel::where('resource_id', $id)
+        $domainKey = (string)($params['domain_key'] ?? evo()->getConfig('site_key', 'default'));
+        $domainKey = trim($domainKey) !== '' ? $domainKey : 'default';
+
+        $rows = sSeoModel::where('resource_id', $id)
             ->where('resource_type', $type)
             ->where('lang', $lang)
-            ->first()?->toArray() ?? [];
+            ->whereIn('domain_key', array_values(array_unique([$domainKey, 'default'])))
+            ->get();
+
+        $fields = ($rows->firstWhere('domain_key', $domainKey) ?: $rows->firstWhere('domain_key', 'default'))?->toArray() ?? [];
 
         $fields['lang'] = $lang;
+        $fields['domain_key'] = $domainKey;
         return view('sSeo::partials.fieldsBlock', $fields)->render();
     }
 });
@@ -213,14 +231,19 @@ Event::listen('evolution.OnRenderSeoFields', function($params) {
  * Render SEO Tab
  */
 Event::listen('evolution.OnDocFormRender', function($params) {
+    if (!(new ResourceSeoAccess(evo()))->allows($params['id'] ?? null, 'document')) {
+        return;
+    }
     if (isset($params['id']) && !empty($params['id']) && !evo()->getConfig('check_sLang', false)) {
         $lang = $params['lang'] ?? 'base';
+        $domainKey = sSeo::resolveDocumentDomainKey((int) $params['id'], (string) evo()->getConfig('site_key', 'default'));
         $fields = sSeoModel::where('resource_id', $params['id'])
             ->where('resource_type', 'document')
-            ->where('domain_key', evo()->getConfig('site_key', 'default'))
+            ->where('domain_key', $domainKey)
             ->where('lang', $lang)
             ->first()?->toArray() ?? [];
         $fields['lang'] = $lang;
+        $fields['domain_key'] = $domainKey;
         return view('sSeo::resourceTab', $fields)->render();
     }
 });
@@ -242,39 +265,47 @@ Event::listen('evolution.sCommerceManagerAddTabEvent', function($params) {
  * Save SEO fields
  */
 Event::listen('evolution.OnDocFormSave', function($params) {
-    if (isset($params['id']) && !empty($params['id'])) {
-        $data = array_merge(['resource_id' => $params['id'], 'resource_type' => 'document'], request()->input('sseo', []));
+    $input = request()->input('sseo', []);
+    if (is_array($input) && $input !== [] && (new ResourceSeoAccess(evo()))->allows(
+        $params['id'] ?? null, 'document', ($params['mode'] ?? '') === 'new'
+    )) {
+        $data = array_replace($input, ['resource_id' => (int)$params['id'], 'resource_type' => 'document']);
         sSeo::updateSeoFields($data);
     }
     sSeo::generateSitemap(intval($params['id'] ?? 0));
 });
 Event::listen('evolution.sCommerceAfterProductContentSave', function($params) {
-    if (isset($params['product']) && $params['product']->id) {
-        $lang = $params['content']?->lang ?? 'base';
-        $data = array_merge(['resource_id' => $params['product']->id, 'resource_type' => 'product'], request()->input('sseo', []));
-        $data['domain_key'] = $data[$lang]['domain_key'] = 'default';
-        //$scopes = DB::table('s_product_category')->where('product', $params['product']->id)->whereLike('scope', 'primary_%')->get()?->pluck('scope')?->toArray();
-
-        //if ($scopes && is_array($scopes)&& count($scopes)) {
-        //    foreach ($scopes as $scope) {
-        //        $data['domain_key'] = $data[$lang]['domain_key'] = str_replace('primary_', '', $scope);
-        //        sSeo::updateSeoFields($data);
-        //    }
-        //} else {
-            sSeo::updateSeoFields($data);
-        //}
+    $input = request()->input('sseo', []);
+    if (is_array($input) && $input !== [] && (new ResourceSeoAccess(evo()))->allows($params['product']->id ?? null, 'product')) {
+        $data = array_replace($input, ['resource_id' => (int)$params['product']->id, 'resource_type' => 'product']);
+        sSeo::updateSeoFields($data);
     }
 });
+
+/**
+ * Preserve the article event identity while validating all submitted locale groups.
+ *
+ * Flat legacy data.seo is wrapped in the server content locale. Nested modal data
+ * reaches the shared validator intact; absent fields/domains are not cleared or
+ * deleted. Explicit registered-site choices have the same policy as manager saves.
+ */
 Event::listen('evolution.sArticlesAfterContentSave', function($params) {
     $article = $params['article'] ?? null;
     $content = $params['content'] ?? null;
     $articleId = is_object($article) ? ($article->id ?? 0) : (int)$article;
-
-    if ($articleId > 0) {
-        $lang = $content?->lang ?? 'base';
-        $data = array_merge(['resource_id' => $articleId, 'resource_type' => 'article'], request()->input('sseo', []));
-        $data['domain_key'] = $data[$lang]['domain_key'] = 'default';
-        sSeo::updateSeoFields($data);
+    if ((new ResourceSeoAccess(evo()))->allows($articleId, 'article')) {
+        $seo = data_get($params, 'data.seo', request()->input('sseo', []));
+        if (!is_array($seo)) {
+            throw new \Symfony\Component\HttpKernel\Exception\UnprocessableEntityHttpException(trans('sSeo::global.resource_seo_invalid_input'));
+        }
+        if ($seo !== []) {
+            $flat = [...array_keys(ResourceSeoPayload::TEXT), ...ResourceSeoPayload::JSON,
+                'robots', 'exclude_from_sitemap', 'priority', 'changefreq', 'last_modified',
+                'domain_key', 'resource_id', 'resource_type', 'lang'];
+            $data = array_diff(array_keys($seo), $flat) === [] ? [($content?->lang ?? 'base') => $seo] : $seo;
+            $data = array_replace($data, ['resource_id' => (int)$articleId, 'resource_type' => 'article']);
+            sSeo::updateSeoFields($data);
+        }
     }
 });
 
@@ -282,6 +313,9 @@ Event::listen('evolution.sArticlesAfterContentSave', function($params) {
  * Add Menu item
  */
 Event::listen('evolution.OnManagerMenuPrerender', function($params) {
+    if (!ManagerAccess::allows('dashboard')) {
+        return serialize($params['menu']);
+    }
     $title = __('sSeo::global.module_title') !== 'sSeo::global.module_title' ? __('sSeo::global.module_title') : __('sSeo::global.title');
     $icon = __('sSeo::global.module_icon') !== 'sSeo::global.module_icon' ? __('sSeo::global.module_icon') : __('sSeo::global.icon');
     $iconHtml = '<i class="'.$icon.'"></i>';

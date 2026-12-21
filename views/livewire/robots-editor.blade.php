@@ -163,7 +163,7 @@
     x-on:evo-ui:form.saved.window="markSaved($event)"
 >
     @php
-        $firstItem = $items[0] ?? [];
+        $firstItem = reset($files) ?: [];
         $robotsTitle = __('sSeo::global.robots_for', ['name' => $firstItem['label'] ?? $firstItem['key'] ?? __('sSeo::global.robots')]);
     @endphp
 
@@ -202,14 +202,15 @@
         </span>
     </div>
 
+    @error('robots') <p class="evo-ui-field__error" role="alert">{{ $message }}</p> @enderror
     <div class="evo-ui-form">
-        @foreach($items as $index => $item)
-            @php($model = 'items.' . $index . '.content')
+        @foreach($files as $index => $item)
+            @php($model = 'contents.' . $index)
             @php($editorId = $item['editor_id'] ?? ('sseo_robots_' . $index))
 
             <x-evo::card
                 class="evo-ui-form-section evo-ui-form-section--span-12"
-                :label="count($items) > 1 ? __('sSeo::global.robots_for', ['name' => $item['label'] ?? $item['key'] ?? '']) : null"
+                :label="count($files) > 1 ? __('sSeo::global.robots_for', ['name' => $item['label'] ?? $item['key'] ?? '']) : null"
                 icon="file-terminal"
                 wire:key="sseo-robots-{{ $item['key'] ?? $index }}"
             >
@@ -227,8 +228,7 @@
                             wire:model.blur="{{ $model }}"
                             x-on:input="markDirty()"
                             x-on:change="markDirty()"
-                        >{{ $item['content'] ?? '' }}</textarea>
-                        <span class="evo-ui-field__hint">{{ $item['target'] ?? '' }}</span>
+                        >{{ $contents[$index] ?? '' }}</textarea>
                         @if($errors->first($model))
                             <span class="evo-ui-field__error">{{ $errors->first($model) }}</span>
                         @endif

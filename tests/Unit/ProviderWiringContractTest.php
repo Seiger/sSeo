@@ -55,10 +55,10 @@ final class ProviderWiringContractTest extends TestCase
             "\$this->mergeConfigFrom(\$this->root . '/config/module/tabs.php', 'sseo.module.tabs');",
             "\$this->mergeConfigFrom(\$this->root . '/config/redirects/table.php', 'sseo.redirects.table');",
             "\$this->mergeConfigFrom(\$this->root . '/config/activity/table.php', 'sseo.activity.table');",
-            "\$this->mergeConfigFrom(\$this->root . '/config/settings/form.php', 'evo-ui.forms.sseo.settings');",
-            "\$this->mergeConfigFrom(\$this->root . '/config/analytics/form.php', 'evo-ui.forms.sseo.analytics');",
+            "\$this->mergeConfigFrom(\$this->root . '/config/settings/form.php', 'sseo.forms.settings');",
+            "\$this->mergeConfigFrom(\$this->root . '/config/analytics/form.php', 'sseo.forms.analytics');",
             "app(\\EvoUI\\EvoUI::class)->registerFormField('sseo-server-protocol', 'sSeo::components.form.server-protocol');",
-            "config()->set('evo-ui.forms.sseo.analytics', \\Seiger\\sSeo\\Support\\AnalyticsSettingsForm::make(config('evo-ui.forms.sseo.analytics', [])));",
+            "Livewire::component('sseo.settings-form', \\Seiger\\sSeo\\Livewire\\SettingsForm::class);",
             "Livewire::component('sseo.module-panel', \\Seiger\\sSeo\\Livewire\\ModulePanel::class);",
             "Livewire::component('sseo.robots-editor', \\Seiger\\sSeo\\Livewire\\RobotsEditor::class);",
         ] as $expected) {

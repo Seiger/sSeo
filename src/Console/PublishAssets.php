@@ -18,6 +18,7 @@ class PublishAssets extends Command
     /** @var string */
     protected $description = 'Publish sSeo assets (with optional prune).';
 
+    /** Install missing configuration and refresh only public assets. @since 2.0.0 */
     public function handle(Filesystem $fs): int
     {
         // 1) Targets to delete before publishing
@@ -35,12 +36,25 @@ class PublishAssets extends Command
             }
         }
 
-        // 2) Publish (force overwrite)
-        $this->call('vendor:publish', [
+        // A package update must preserve the site's saved configuration.
+        $result = $this->call('vendor:publish', [
             '--provider' => 'Seiger\sSeo\sSeoServiceProvider',
+            '--tag' => ['sseo-config'],
+        ]);
+        if ($result !== self::SUCCESS) {
+            return $result;
+        }
+
+        // Only package-owned images are replaceable.
+        $result = $this->call('vendor:publish', [
+            '--provider' => 'Seiger\sSeo\sSeoServiceProvider',
+            '--tag' => ['sseo-assets'],
             '--force' => true,
         ]);
 
+        if ($result !== self::SUCCESS) {
+            return $result;
+        }
         $this->info('sSeo assets published.');
         return self::SUCCESS;
     }

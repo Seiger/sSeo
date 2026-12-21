@@ -1,58 +1,76 @@
 <?php namespace Seiger\sSeo\Livewire;
 
 use EvoUI\Support\RichTextEditor;
+use InvalidArgumentException;
 use Livewire\Component;
+use Livewire\Attributes\Locked;
+use Seiger\sSeo\Support\DirectoryCreationException;
+use Seiger\sSeo\Support\ManagerAccess;
+use Seiger\sSeo\Support\RobotsFiles;
+use Seiger\sSeo\Support\SeoTextConflictException;
+use Seiger\sSeo\Support\SeoTextWriteException;
 
+/** Edit robots text without accepting file paths from Livewire state. @since 2.0.0 */
 class RobotsEditor extends Component
 {
-    public array $items = [];
+    #[Locked]
+    public array $files = [];
+    #[Locked]
+    public array $versions = [];
+    public array $contents = [];
     public bool $saved = false;
     public bool $dirty = false;
 
-    public function mount(): void
+    /** Check access on mount and every Livewire update. @since 2.0.0 */
+    public function boot(): void
     {
-        $this->items = $this->loadItems();
+        ManagerAccess::requireTab('robots');
     }
 
+    /** Load the initial file versions. @since 2.0.0 */
+    public function mount(): void
+    {
+        $this->loadFiles();
+    }
+
+    /** Keep only display metadata and versions in locked state. @since 2.0.0 */
+    private function loadFiles(): void
+    {
+        $snapshots = RobotsFiles::snapshot();
+        $this->files = $this->contents = $this->versions = [];
+        foreach ($snapshots as $field => $file) {
+            $this->files[$field] = ['label' => $file['label'], 'editor_id' => $file['editor_id']];
+            $this->contents[$field] = $file['content'];
+            $this->versions[$field] = $file['version'];
+        }
+    }
+
+    /** Preserve the draft on failure and dispatch success only after publication. @since 2.0.0 */
     public function save(): void
     {
         $this->resetErrorBag();
         $this->saved = false;
-
-        foreach ($this->items as $index => $item) {
-            $content = (string) ($item['content'] ?? '');
-
-            if (trim($content) === '') {
-                $this->addError('items.' . $index . '.content', __('sSeo::global.robots_text_empty'));
-                return;
-            }
+        try {
+            RobotsFiles::save($this->contents, $this->versions);
+            $this->loadFiles();
+        } catch (SeoTextConflictException) {
+            $this->addError('robots', __('sSeo::global.seo_file_conflict'));
+            return;
+        } catch (InvalidArgumentException) {
+            $this->addError('robots', __('sSeo::global.seo_file_invalid_input'));
+            return;
+        } catch (DirectoryCreationException|SeoTextWriteException) {
+            $this->addError('robots', __('sSeo::global.seo_file_write_failed'));
+            return;
         }
-
-        foreach ($this->items as $index => $item) {
-            $path = (string) ($item['target'] ?? '');
-
-            if (!$this->writeFile($path, (string) ($item['content'] ?? ''))) {
-                $this->addError('items.' . $index . '.content', __('sSeo::global.not_writable', ['file' => $path]));
-                return;
-            }
-        }
-
         $this->saved = true;
         $this->dirty = false;
-
-        if (function_exists('evo')) {
-            try {
-                evo()->clearCache('full');
-            } catch (\Throwable) {
-                // The editor still saves in light CLI/demo contexts where evo() is not booted.
-            }
-        }
-
         $this->dispatch('evo-ui:form.saved', preset: 'sseo.robots');
         $this->dispatch('sseo:robots.saved');
     }
 
-    public function updatedItems(mixed $value = null, ?string $key = null): void
+    /** Mark the editor dirty when text changes. @since 2.0.0 */
+    public function updatedContents(mixed $value = null, ?string $key = null): void
     {
         $this->saved = false;
         $this->dirty = true;
@@ -66,40 +84,9 @@ class RobotsEditor extends Component
         ]);
     }
 
-    protected function loadItems(): array
-    {
-        $sites = $this->multisiteSites();
-
-        if ($sites === []) {
-            return [$this->item('robots', $this->evoConfig('site_name', 'Current website'), $this->basePath('robots.txt'))];
-        }
-
-        return array_map(function (array $site): array {
-            $key = (string) $site['key'];
-            $target = $this->storagePath($key . DIRECTORY_SEPARATOR . 'robots.txt');
-            $fallback = is_file($target) ? $target : $this->basePath('robots.txt');
-            $label = trim((string) ($site['site_name'] ?? '')) ?: $key;
-
-            return $this->item($key . '_robots', $label . ' (' . $key . ')', $target, $fallback);
-        }, $sites);
-    }
-
-    protected function item(string $key, string $label, string $target, ?string $source = null): array
-    {
-        $source = $source ?: $target;
-
-        return [
-            'key' => $key,
-            'label' => $label,
-            'target' => $target,
-            'editor_id' => 'sseo_robots_' . preg_replace('/[^A-Za-z0-9_]/', '_', $key),
-            'content' => $this->readFile($source),
-        ];
-    }
-
     protected function editorHtml(): string
     {
-        $ids = collect($this->items)
+        $ids = collect($this->files)
             ->pluck('editor_id')
             ->filter()
             ->values()
@@ -193,95 +180,4 @@ HTML;
         return rtrim((defined('EVO_SITE_URL') ? EVO_SITE_URL : '/'), '/') . '/assets/plugins/codemirror/';
     }
 
-    protected function readFile(string $path): string
-    {
-        if (is_file($path)) {
-            return (string) file_get_contents($path);
-        }
-
-        $sample = $this->basePath('sample-robots.txt');
-
-        return is_file($sample) ? (string) file_get_contents($sample) : '';
-    }
-
-    protected function writeFile(string $path, string $content): bool
-    {
-        $dir = dirname($path);
-
-        if (!is_dir($dir) && !mkdir($dir, $this->folderPermissions(), true) && !is_dir($dir)) {
-            return false;
-        }
-
-        if (!is_writable($dir) || (is_file($path) && !is_writable($path))) {
-            return false;
-        }
-
-        return file_put_contents($path, $content) !== false;
-    }
-
-    protected function multisiteSites(): array
-    {
-        if (!function_exists('evo')) {
-            return [];
-        }
-
-        try {
-            if (!evo()->getConfig('check_sMultisite', false)) {
-                return [];
-            }
-        } catch (\Throwable) {
-            return [];
-        }
-
-        $model = \Seiger\sMultisite\Models\sMultisite::class;
-
-        if (!class_exists($model)) {
-            return [];
-        }
-
-        $out = [];
-
-        foreach ($model::all() as $site) {
-            $key = trim((string) ($site->key ?? ''));
-
-            if ($key === '') {
-                continue;
-            }
-
-            $out[] = [
-                'key' => $key,
-                'site_name' => (string) ($site->site_name ?? ''),
-            ];
-        }
-
-        return $out;
-    }
-
-    protected function basePath(string $path = ''): string
-    {
-        return (defined('EVO_BASE_PATH') ? EVO_BASE_PATH : getcwd() . DIRECTORY_SEPARATOR) . $path;
-    }
-
-    protected function storagePath(string $path = ''): string
-    {
-        return (defined('EVO_STORAGE_PATH') ? EVO_STORAGE_PATH : $this->basePath('storage' . DIRECTORY_SEPARATOR)) . $path;
-    }
-
-    protected function folderPermissions(): int
-    {
-        return octdec((string) $this->evoConfig('new_folder_permissions', '0777'));
-    }
-
-    protected function evoConfig(string $key, mixed $default = null): mixed
-    {
-        if (!function_exists('evo')) {
-            return $default;
-        }
-
-        try {
-            return evo()->getConfig($key, $default);
-        } catch (\Throwable) {
-            return $default;
-        }
-    }
 }

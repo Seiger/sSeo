@@ -6,6 +6,8 @@
         "",
     ],
     "redirects_enabled" => 1,
+    "template_snippet_allowlist" => [],
+    "redirect_trusted_origins" => [],
     "generate_sitemap" => 1,
     "product_attribute_aliases" => [],
     "gtm_container_id" => "",

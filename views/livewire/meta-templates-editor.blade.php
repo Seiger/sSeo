@@ -24,6 +24,7 @@
         </div>
     </div>
 
+    @error('templates') <p class="evo-ui-field__error" role="alert">{{ $message }}</p> @enderror
     <div class="evo-ui-form">
         @foreach($sections as $sectionIndex => $section)
             <section class="evo-ui-form-section evo-ui-form-section--span-12" wire:key="sseo-template-section-{{ $section['key'] }}">
@@ -40,7 +41,7 @@
                 <div class="evo-ui-form-grid">
                     @foreach($section['fields'] as $fieldIndex => $field)
                         @php
-                            $model = 'sections.' . $sectionIndex . '.fields.' . $fieldIndex . '.value';
+                            $model = 'values.' . $field['key'];
                             $lang = (string) ($field['lang'] ?? 'base');
                         @endphp
                         <label class="evo-ui-field evo-ui-field--full" wire:key="sseo-template-field-{{ $field['key'] }}">

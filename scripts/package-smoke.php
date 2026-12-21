@@ -17,6 +17,8 @@ try {
         '/views/livewire/module-panel.blade.php',
         '/views/livewire/robots-editor.blade.php',
         '/views/livewire/meta-templates-editor.blade.php',
+        '/views/livewire/settings-form.blade.php',
+        '/src/Livewire/SettingsForm.php',
     ] as $path) {
         assertFile($root . $path, 'sSeo evo-ui migration file exists');
     }
@@ -36,8 +38,9 @@ try {
         ['provider registers module panel', "Livewire::component('sseo.module-panel'", $provider],
         ['provider registers robots editor', "Livewire::component('sseo.robots-editor'", $provider],
         ['provider registers meta templates editor', "Livewire::component('sseo.meta-templates-editor'", $provider],
-        ['provider registers settings form preset', "config/settings/form.php', 'evo-ui.forms.sseo.settings'", $provider],
-        ['provider registers analytics form preset', "config/analytics/form.php', 'evo-ui.forms.sseo.analytics'", $provider],
+        ['provider registers guarded settings form', "Livewire::component('sseo.settings-form'", $provider],
+        ['provider registers settings form preset', "config/settings/form.php', 'sseo.forms.settings'", $provider],
+        ['provider registers analytics form preset', "config/analytics/form.php', 'sseo.forms.analytics'", $provider],
         ['provider registers sSeo server protocol form field', "registerFormField('sseo-server-protocol'", $provider],
         ['manager menu points at evo-ui module route', "sSeo::route('sSeo.module')", $plugin],
         ['manager menu renders Blade Icons Tabler icon', 'svg($icon)', $plugin],
@@ -65,7 +68,7 @@ try {
         ['redirect modal includes field help metadata', "'help' => 'sSeo::global.old_url_help'", $redirectsConfig],
         ['redirect modal includes field hints', "'hint' => 'sSeo::global.old_url_hint'", $redirectsConfig],
         ['redirect modal includes warning notice', "'body' => 'sSeo::global.message_for_large_number_redirects'", $redirectsConfig],
-        ['module panel renders evo-ui forms', '<livewire:evo-ui.form', $panel],
+        ['module panel renders evo-ui forms', '<livewire:sseo.settings-form', $panel],
         ['module panel renders robots editor', '<livewire:sseo.robots-editor', $panel],
         ['module panel renders templates editor', '<livewire:sseo.meta-templates-editor', $panel],
         ['module panel renders dashboard partial', "sSeo::module.dashboard", $panel],
@@ -78,7 +81,7 @@ try {
         ['robots editor initializes CodeMirror from Alpine lifecycle', 'loadCodeMirrorAssets()', $robotsEditorView],
         ['robots editor uses shared evo-ui code editor field styling', 'evo-ui-code-editor-field', $robotsEditorView],
         ['robots editor uses named textarea for manager editor', 'name="{{ $editorId }}"', $robotsEditorView],
-        ['robots editor renders initial file content before CodeMirror mount', "{{ \$item['content'] ?? '' }}</textarea>", $robotsEditorView],
+        ['robots editor renders initial file content before CodeMirror mount', "{{ \$contents[\$index] ?? '' }}</textarea>", $robotsEditorView],
         ['robots editor refreshes stale CodeMirror registry entries', 'delete window.myCodeMirrors[key]', $robotsEditorView],
         ['robots editor syncs CodeMirror before save', 'window.myCodeMirrors', $robotsEditorView],
     ] as $check) {

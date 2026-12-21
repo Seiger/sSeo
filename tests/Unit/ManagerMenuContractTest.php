@@ -50,10 +50,10 @@ final class ManagerMenuContractTest extends TestCase
             $this->assertStringContainsString("return \$this->moduleTabRedirect('" . $tab . "');", $controller);
         }
 
-        $this->assertStringContainsString('protected function moduleTabRedirect(string $tab)', $controller);
-        $this->assertStringContainsString("\$url = sSeo::route('sSeo.module');", $controller);
+        $this->assertStringContainsString('protected function moduleTabRedirect(string $tab, int $status = 302)', $controller);
+        $this->assertStringContainsString("\$module = sSeo::route('sSeo.module');", $controller);
         $this->assertStringContainsString("\$tab !== 'dashboard'", $controller);
-        $this->assertStringContainsString("return redirect()->to(\$url);", $controller);
+        $this->assertStringContainsString("return new RedirectResponse(\$url, \$status,", $controller);
     }
 
     public function test_module_shell_syncs_parent_manager_tab_title_to_module_name(): void

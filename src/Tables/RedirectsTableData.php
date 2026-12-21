@@ -2,7 +2,10 @@
 
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
+use Illuminate\Validation\ValidationException;
 use Seiger\sSeo\Models\sRedirect;
+use Seiger\sSeo\Support\ManagerAccess;
+use Seiger\sSeo\Support\RedirectTarget;
 
 class RedirectsTableData
 {
@@ -42,8 +45,10 @@ class RedirectsTableData
         ];
     }
 
+    /** Read only authorized redirect rows for the modal. @since 2.0.0 */
     public function modalData(int $redirectId): array
     {
+        ManagerAccess::requireTab('redirects');
         $redirect = sRedirect::query()->find($redirectId);
 
         if (!$redirect) {
@@ -58,22 +63,40 @@ class RedirectsTableData
         ];
     }
 
+    /** Check rights, CSRF and registered redirect values even for direct table actions. @since 2.0.0 */
     public function saveModal(array $data, ?int $redirectId = null, string $mode = 'create'): int
     {
-        $redirect = $redirectId ? sRedirect::query()->find($redirectId) : new sRedirect();
+        ManagerAccess::requireWrite('redirects');
+        $oldUrl = $data['old_url'] ?? null;
+        $newUrl = RedirectTarget::normalize($data['new_url'] ?? null);
+        $type = $data['type'] ?? null;
+        $siteKey = $data['site_key'] ?? 'all';
 
-        if (!$redirect) {
-            $redirect = new sRedirect();
+        if (!is_string($oldUrl) || preg_match('/[\x00-\x1f\x7f]/', $oldUrl)
+            || trim($oldUrl, ' /') === '' || mb_strlen($oldUrl) > 255
+            || array_diff_key($data, $this->modalDefaults())) {
+            throw ValidationException::withMessages(['modalData.old_url' => __('sSeo::global.invalid_redirect_target')]);
         }
-
-        $siteKey = trim((string) data_get($data, 'site_key', 'all')) ?: 'all';
-        $oldUrl = ltrim(trim((string) data_get($data, 'old_url', '')), '/');
-        $newUrl = trim((string) data_get($data, 'new_url', ''));
-        $type = (int) data_get($data, 'type', 301);
+        $oldUrl = ltrim(trim($oldUrl), '/');
+        if ($newUrl === null || mb_strlen($newUrl) > 255) {
+            throw ValidationException::withMessages(['modalData.new_url' => __('sSeo::global.invalid_redirect_target')]);
+        }
+        if (!in_array($type, ['301', '302', '307', 301, 302, 307], true)) {
+            throw ValidationException::withMessages(['modalData.type' => __('sSeo::global.invalid_redirect_target')]);
+        }
+        if ($siteKey !== 'all' && !in_array($siteKey, array_column($this->availableSites(), 'value'), true)) {
+            throw ValidationException::withMessages(['modalData.site_key' => __('sSeo::global.invalid_redirect_target')]);
+        }
+        $creating = $mode === 'create' && $redirectId === null;
+        $editing = $mode === 'edit' && $redirectId > 0;
+        if (!$creating && !$editing) {
+            throw ValidationException::withMessages(['modalData.old_url' => __('sSeo::global.invalid_redirect_target')]);
+        }
+        $redirect = $redirectId === null ? new sRedirect() : sRedirect::query()->findOrFail($redirectId);
 
         $duplicate = sRedirect::query()
             ->where('old_url', $oldUrl)
-            ->whereIn('site_key', [$siteKey, 'all'])
+            ->when($siteKey !== 'all', fn (Builder $query) => $query->whereIn('site_key', [$siteKey, 'all']))
             ->when($redirect->exists, fn (Builder $query) => $query->whereKeyNot((int) $redirect->id))
             ->exists();
 
@@ -86,7 +109,7 @@ class RedirectsTableData
         $redirect->site_key = $siteKey;
         $redirect->old_url = $oldUrl;
         $redirect->new_url = $newUrl;
-        $redirect->type = in_array($type, [301, 302, 307], true) ? $type : 301;
+        $redirect->type = (int) $type;
         $redirect->save();
 
         evo()->clearCache('full');
@@ -94,21 +117,27 @@ class RedirectsTableData
         return (int) $redirect->id;
     }
 
+    /** Resolve the confirmation label after checking permission. @since 2.0.0 */
     public function deleteName(int $redirectId): string
     {
+        ManagerAccess::requireTab('redirects');
         return (string) sRedirect::query()->whereKey($redirectId)->value('old_url');
     }
 
+    /** Authorize and verify the request before deleting a redirect. @since 2.0.0 */
     public function deleteRow(int $redirectId): ?string
     {
+        ManagerAccess::requireWrite('redirects');
         sRedirect::query()->whereKey($redirectId)->delete();
         evo()->clearCache('full');
 
         return null;
     }
 
+    /** Offer the current site registry to authorized editors. @since 2.0.0 */
     public function modalOptionsForField(string|array $field): array
     {
+        ManagerAccess::requireTab('redirects');
         $name = is_array($field) ? (string) ($field['name'] ?? '') : $field;
 
         if ($name !== 'site_key') {
@@ -121,8 +150,10 @@ class RedirectsTableData
             ->all();
     }
 
+    /** Check access before listing or counting redirect rows. @since 2.0.0 */
     protected function redirectsQuery(): Builder
     {
+        ManagerAccess::requireTab('redirects');
         $query = sRedirect::query();
         $search = trim((string) $this->state('search', ''));
 

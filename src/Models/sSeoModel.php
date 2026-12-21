@@ -3,6 +3,13 @@
 use Illuminate\Database\Eloquent\Model;
 use Seiger\sSeo\Support\DescribesTable;
 
+/**
+ * Persist resource SEO with legacy array reads and exact JSON dirty comparison.
+ *
+ * The payload validator stores literal JSON text without numeric/key coercion.
+ * Comparing raw values prevents large JSON integers being considered unchanged
+ * after the default array cast would round them to the same PHP float.
+ */
 class sSeoModel extends Model
 {
     use DescribesTable;
@@ -27,4 +34,21 @@ class sSeoModel extends Model
         'structured_data' => 'array',
         'extra_meta' => 'array',
     ];
+    /**
+     * Keep distinct validated JSON documents dirty without lossy array-cast comparison.
+     *
+     * Other attributes retain Eloquent date/type comparison and model lifecycle.
+     *
+     * @param string $key Attribute name supplied by Eloquent.
+     * @return bool Whether the current value is identical to the original storage text.
+     * @since 1.4.0
+     */
+    public function originalIsEquivalent($key)
+    {
+        if (in_array($key, ['structured_data', 'extra_meta'], true)) {
+            return array_key_exists($key, $this->original) && array_key_exists($key, $this->attributes)
+                && $this->attributes[$key] === $this->original[$key];
+        }
+        return parent::originalIsEquivalent($key);
+    }
 }

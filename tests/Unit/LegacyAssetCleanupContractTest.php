@@ -21,7 +21,9 @@ final class LegacyAssetCleanupContractTest extends TestCase
         $this->assertStringContainsString('use Seiger\\sSeo\\Console\\PublishAssets;', $provider);
         $this->assertStringContainsString('PublishAssets::class', $provider);
         $this->assertStringContainsString('namespace Seiger\\sSeo\\Console;', $publishCommand);
-        $this->assertStringContainsString("'--force' => true", $publishCommand);
+        $this->assertSame(1, substr_count($publishCommand, "'--force' => true"));
+        $this->assertMatchesRegularExpression("/'--tag' => \\['sseo-assets'\\],\\s*'--force' => true/", $publishCommand);
+        $this->assertStringContainsString("'--tag' => ['sseo-config']", $publishCommand);
         $this->assertStringNotContainsString("public_path('core/vendor/seiger/sseo/config/sSeoCheck.php')", $publishCommand);
         $this->assertStringNotContainsString('InstalledVersions::getVersion', $publishCommand);
         $this->assertStringNotContainsString("'/css/tailwind.min.css'", $provider);

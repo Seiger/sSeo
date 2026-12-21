@@ -51,14 +51,14 @@ final class SupportRuntimeContractTest extends TestCase
             'chunks' => ['intro' => 'Chunk'],
         ];
 
-        $this->assertSame('Demo|HELLO|fallback|Chunk|Echo:ok|/resource-12', FastTagParser::parse($source, $context));
+        $this->assertSame('Demo|HELLO|fallback|Chunk|Echo:ok|/resource-12', FastTagParser::parse($source, $context, 1, ['Echo']));
 
         $firstStats = FastTagParser::getCacheStats();
         $this->assertSame(0, $firstStats['hits']);
         $this->assertSame(1, $firstStats['miss']);
         $this->assertSame(1, $firstStats['source']);
 
-        $this->assertSame('Demo|HELLO|fallback|Chunk|Echo:ok|/resource-12', FastTagParser::parse($source, $context));
+        $this->assertSame('Demo|HELLO|fallback|Chunk|Echo:ok|/resource-12', FastTagParser::parse($source, $context, 1, ['Echo']));
 
         $secondStats = FastTagParser::getCacheStats();
         $this->assertSame(1, $secondStats['hits']);

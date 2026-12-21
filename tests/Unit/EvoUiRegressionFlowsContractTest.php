@@ -3,8 +3,8 @@
 declare(strict_types=1);
 
 use PHPUnit\Framework\TestCase;
-use Seiger\sSeo\Controllers\sSeoController;
-use Seiger\sSeo\Livewire\RobotsEditor;
+use Seiger\sSeo\Support\ManagerSettings;
+use Seiger\sSeo\Support\SeoTextFileWriter;
 
 /** Exercise the manager save paths in isolation from an installed site. */
 final class EvoUiRegressionFlowsContractTest extends TestCase
@@ -19,7 +19,7 @@ final class EvoUiRegressionFlowsContractTest extends TestCase
     /** Inspect the serialized settings without replacing a site configuration file. */
     public function test_settings_dump_preserves_scalar_array_and_boolean_types(): void
     {
-        $controller = new sSeoController();
+        $controller = new ManagerSettings();
         $method = new ReflectionMethod($controller, 'dumpSettingsPhp');
 
         $php = $method->invoke($controller, [
@@ -50,15 +50,18 @@ final class EvoUiRegressionFlowsContractTest extends TestCase
         $target = $tmp . '/nested/robots.txt';
 
         try {
-            $editor = new RobotsEditor();
-            $method = new ReflectionMethod($editor, 'writeFile');
-
-            $this->assertTrue($method->invoke($editor, $target, "User-agent: *\nAllow: /\n"));
+            mkdir($tmp, 0700);
+            $writer = new SeoTextFileWriter();
+            $state = $writer->snapshot($tmp, 'robots.txt', 'nested');
+            $writer->writeIfVersion($tmp, 'robots.txt', "User-agent: *\nAllow: /\n", $state['version'], 'nested');
             $this->assertFileExists($target);
             $this->assertSame("User-agent: *\nAllow: /\n", file_get_contents($target));
         } finally {
             if (is_file($target)) {
                 unlink($target);
+            }
+            if (is_file($target . '.lock')) {
+                unlink($target . '.lock');
             }
             if (is_dir(dirname($target))) {
                 rmdir(dirname($target));
@@ -83,29 +86,17 @@ final class EvoUiRegressionFlowsContractTest extends TestCase
         $this->assertStringContainsString('public function deleteRow(int $redirectId)', $redirects);
         $this->assertSame(2, substr_count($redirects, "evo()->clearCache('full');"));
 
-        $this->assertStringContainsString("protected function saveSettings(array \$updates)", $controller);
-        $this->assertStringContainsString("\$this->ensureSettingsDir(\$path)", $controller);
-        $this->assertStringContainsString("\$this->canWriteSettingsFile(\$path)", $controller);
-        $this->assertStringContainsString("'noindex_get' => \$noindexGet", $controller);
-        $this->assertStringContainsString("'product_attribute_aliases' => array_values(array_filter", $controller);
-        $this->assertStringContainsString('AnalyticsIdParser::parseGtmStrict', $controller);
-        $this->assertStringContainsString('AnalyticsIdParser::parseGa4Strict', $controller);
-        $this->assertStringContainsString("with('error', __('sSeo::global.analytics_invalid_ids'", $controller);
-
-        $this->assertStringContainsString("str_starts_with(\$key, 'sseo_')", $templates);
-        $this->assertStringContainsString("DB::table('system_settings')->updateOrInsert", $templates);
-        $this->assertStringContainsString('removeSanitizeSeed($value)', $templates);
-        $this->assertStringContainsString('evo()->setConfig($key, $value)', $templates);
-
-        $this->assertStringContainsString('trim($content) === \'\'', $robots);
-        $this->assertStringContainsString("__('sSeo::global.not_writable'", $robots);
-        $this->assertStringContainsString('file_put_contents($path, $content)', $robots);
-
-        $this->assertStringContainsString("case 'int':", $seo);
-        $this->assertStringContainsString("case 'bool':", $seo);
-        $this->assertStringContainsString("case 'float':", $seo);
-        $this->assertStringContainsString("case 'json':", $seo);
-        $this->assertStringContainsString("\$item->save();", $seo);
+        $settings = $this->read('src/Support/ManagerSettings.php');
+        $this->assertStringContainsString('(new ManagerSettings())->save(', $controller);
+        $this->assertStringContainsString('ConfigureSettings::validate(', $settings);
+        $this->assertStringContainsString('AnalyticsSettings::validate(', $settings);
+        $this->assertStringContainsString('SettingsFormState::check(', $settings);
+        $this->assertStringContainsString('ManagerTemplates::save(', $templates);
+        $this->assertStringContainsString('RobotsFiles::save(', $robots);
+        $this->assertStringNotContainsString('file_put_contents(', $robots);
+        $this->assertStringContainsString('ResourceSeoPayload::validate(', $seo);
+        $this->assertStringContainsString('->transaction(', $seo);
+        $this->assertStringContainsString('!$item->save()', $seo);
     }
 
     private function read(string $path): string

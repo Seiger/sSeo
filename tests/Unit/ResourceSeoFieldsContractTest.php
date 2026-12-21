@@ -78,7 +78,7 @@ final class ResourceSeoFieldsContractTest extends TestCase
         $plugin = $this->read('plugins/sSeoPlugin.php');
 
         $this->assertStringContainsString("@include('sSeo::partials.fieldsBlock')", $resourceTab);
-        $this->assertStringContainsString("@include('sSeo::partials.fieldsBlock')", $moduleTab);
+        $this->assertStringContainsString("@include('sSeo::partials.fieldsBlock',", $moduleTab);
         $this->assertStringContainsString("view('sSeo::partials.fieldsBlock'", $plugin);
         $this->assertStringContainsString("sSeo::updateSeoFields(\$data);", $plugin);
     }

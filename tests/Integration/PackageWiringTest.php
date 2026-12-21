@@ -68,6 +68,17 @@ final class PackageWiringTest extends TestCase
                 self::assertNotNull($route, $name);
                 self::assertContains($name === $action ? 'GET' : 'POST', $route->methods(), $name);
                 self::assertContains('mgr', $route->middleware(), $name);
+                self::assertContains(\EvolutionCMS\Middleware\VerifyCsrfToken::class, $route->middleware(), $name);
+                $guard = match ($name) {
+                    'redirects' => \Seiger\sSeo\Http\Middleware\ManageSeoRedirects::class,
+                    'templates', 'utemplates' => \Seiger\sSeo\Http\Middleware\ManageSeoTemplates::class,
+                    'robots', 'urobots' => \Seiger\sSeo\Http\Middleware\ManageSeoFiles::class,
+                    'analytics', 'uanalytics', 'configure', 'uconfigure' => \Seiger\sSeo\Http\Middleware\ManageSeoSettings::class,
+                    default => null,
+                };
+                if ($guard) {
+                    self::assertContains($guard, $route->middleware(), $name);
+                }
                 self::assertSame(sSeoController::class . '@' . $action, $route->getActionName());
                 self::assertTrue(method_exists(sSeoController::class, $action));
             }
@@ -99,6 +110,40 @@ final class PackageWiringTest extends TestCase
             self::assertFalse($schema->hasTable('s_redirects'));
         } finally {
             Facade::setFacadeApplication($previous);
+        }
+    }
+
+    /** Register one permissions migration in the console and isolate force-published images. @since 2.0.0 */
+    #[\PHPUnit\Framework\Attributes\RunInSeparateProcess]
+    #[\PHPUnit\Framework\Attributes\PreserveGlobalState(false)]
+    public function testConsoleRegistersPermissionsAndProtectsSettingsDuringPublication(): void
+    {
+        require dirname(__DIR__) . '/Fixtures/PublicationPaths.php';
+        $app = new class extends Container {
+            public function runningInConsole(): bool { return true; }
+        };
+        $migrator = new class {
+            public array $paths = [];
+            public function path(string $path): void { $this->paths[] = $path; }
+        };
+        $app->instance('migrator', $migrator);
+        $provider = new class($app) extends sSeoServiceProvider {
+            protected function mergeConfigFrom($path, $key) {}
+            public function commands($commands) {}
+        };
+        $provider->boot();
+        self::assertSame([dirname(__DIR__, 2) . '/database/migrations'], $migrator->paths);
+        self::assertSame(
+            [$migrator->paths[0] . '/2026_12_17_000000_add_sseo_permissions.php'],
+            glob($migrator->paths[0] . '/*_add_sseo_*permission*.php')
+        );
+        $settings = $provider::pathsToPublish($provider::class, 'sseo-config');
+        $assets = $provider::pathsToPublish($provider::class, 'sseo-assets');
+        self::assertContains('custom/seiger/settings/sSeo.php', $settings);
+        self::assertCount(2, $assets);
+        self::assertSame([], array_intersect($settings, $assets));
+        foreach ($assets as $path) {
+            self::assertStringEndsWith('.svg', $path);
         }
     }
 }
