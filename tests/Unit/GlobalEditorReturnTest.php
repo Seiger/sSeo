@@ -77,7 +77,7 @@ class GlobalEditorReturnTest extends TestCase
     {
         Transport::$redirector = null;
         $this->database->getConnection()->disconnect();
-        foreach ([$this->configPath, $this->configPath . '.lock', $this->root . '/public/robots.txt', $this->root . '/public/llms.txt'] as $file) {
+        foreach ([$this->configPath, $this->configPath . '.lock', $this->root . '/public/robots.txt', $this->root . '/public/llms.txt', $this->root . '/public/robots.txt.lock', $this->root . '/public/llms.txt.lock'] as $file) {
             if (is_file($file)) { unlink($file); }
         }
         foreach (['custom/config/seiger/settings', 'custom/config/seiger', 'custom/config', 'custom', 'public', ''] as $directory) {

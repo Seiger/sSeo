@@ -24,6 +24,9 @@ use Seiger\sSeo\Support\DirectoryPolicy;
 use Seiger\sSeo\Support\DirectoryCreationException;
 use Seiger\sSeo\Support\SettingsFileWriter;
 use Seiger\sSeo\Support\SettingsWriteException;
+use Seiger\sSeo\Support\SeoTextFileWriter;
+use Seiger\sSeo\Support\SeoTextWriteException;
+use Seiger\sSeo\Support\SeoFileAccess;
 use Seiger\sSeo\Support\SeoTemplateAccess;
 use Seiger\sSeo\Support\SeoSettingsAccess;
 use Seiger\sSeo\Support\SeoRedirectAccess;
@@ -389,6 +392,9 @@ class sSeoController
      */
     public function robots()
     {
+        if (!SeoFileAccess::allows(evo())) {
+            throw new AccessDeniedHttpException();
+        }
         $data = [
             'tabIcon' => '<i data-lucide="file-terminal" class="w-6 h-6 text-blue-400 drop-shadow-[0_0_6px_#3b82f6]"></i>',
             'tabName' => __('sSeo::global.robots'),
@@ -401,8 +407,8 @@ class sSeoController
         if (evo()->getConfig('check_sMultisite', false)) {
             $sMultisite = sMultisite::all();
             if ($sMultisite->isEmpty()) {
-                if (file_exists(EVO_BASE_PATH . 'robots.txt')) {
-                    $file = EVO_BASE_PATH . 'robots.txt';
+                if (file_exists($this->seoTextPath(EVO_BASE_PATH, 'robots.txt'))) {
+                    $file = $this->seoTextPath(EVO_BASE_PATH, 'robots.txt');
                 } else {
                     $file = '';
                 }
@@ -410,10 +416,10 @@ class sSeoController
                 $robots['robots'] = $file;
             } else {
                 foreach ($sMultisite as $site) {
-                    if (file_exists(EVO_STORAGE_PATH . $site->key . DIRECTORY_SEPARATOR . 'robots.txt')) {
-                        $file = EVO_STORAGE_PATH . $site->key . DIRECTORY_SEPARATOR . 'robots.txt';
-                    } elseif (file_exists(EVO_BASE_PATH . 'robots.txt')) {
-                        $file = EVO_BASE_PATH . 'robots.txt';
+                    if (file_exists($this->seoTextPath(EVO_STORAGE_PATH, 'robots.txt', $site->key ?? ''))) {
+                        $file = $this->seoTextPath(EVO_STORAGE_PATH, 'robots.txt', $site->key ?? '');
+                    } elseif (file_exists($this->seoTextPath(EVO_BASE_PATH, 'robots.txt'))) {
+                        $file = $this->seoTextPath(EVO_BASE_PATH, 'robots.txt');
                     } else {
                         $file = '';
                     }
@@ -423,8 +429,8 @@ class sSeoController
                 }
             }
         } else {
-            if (file_exists(EVO_BASE_PATH . 'robots.txt')) {
-                $file = EVO_BASE_PATH . 'robots.txt';
+            if (file_exists($this->seoTextPath(EVO_BASE_PATH, 'robots.txt'))) {
+                $file = $this->seoTextPath(EVO_BASE_PATH, 'robots.txt');
             } else {
                 $file = '';
             }
@@ -438,51 +444,14 @@ class sSeoController
     }
 
     /**
-     * Save root or multisite robots content after establishing the required directory.
+     * Validate and atomically publish robots text through the shared file policy.
      *
-     * Directory creation uses the shared mode/umask policy. A creation failure
-     * returns a fixed error before writing that site's file. Earlier site files
-     * may already have been saved; this is not a multisite file transaction.
-     * Root writes retain their existing content validation and behavior.
-     *
-     * @return RedirectResponse 303 to robots GET with the existing success/error flash.
+     * @return RedirectResponse Named GET editor with success or fixed failure flash.
+     * @since 1.4.0
      */
     public function updateRobots()
     {
-        $response = $this->editorRedirect('sSeo.robots');
-        if (evo()->getConfig('check_sMultisite', false)) {
-            $sites = sMultisite::all();
-            if ($sites->isEmpty()) {
-                $robots = request()->input('robots', '');
-
-                if (empty($robots)) {
-                    return $response->with('error', trans('sSeo::global.robots_text_empty'));
-                }
-
-                file_put_contents(EVO_BASE_PATH . 'robots.txt', $robots);
-            } else {
-                foreach ($sites as $site) {
-                    try {
-                        $this->ensureDirectory(EVO_STORAGE_PATH . $site->key);
-                    } catch (DirectoryCreationException) {
-                        return $response->with('error', trans('sSeo::global.directory_creation_failed'));
-                    }
-
-                    $robots = request()->input($site->key . '_robots', '');
-                    file_put_contents(EVO_STORAGE_PATH . $site->key . DIRECTORY_SEPARATOR . 'robots.txt', $robots);
-                }
-            }
-        } else {
-            $robots = request()->input('robots', '');
-
-            if (empty($robots)) {
-                return $response->with('error', trans('sSeo::global.robots_text_empty'));
-            }
-
-            file_put_contents(EVO_BASE_PATH . 'robots.txt', $robots);
-        }
-
-        return $response->with('success', trans('sSeo::global.success_updated'));
+        return $this->saveSeoTextFile('robots');
     }
 
     /**
@@ -496,6 +465,9 @@ class sSeoController
      */
     public function llms()
     {
+        if (!SeoFileAccess::allows(evo())) {
+            throw new AccessDeniedHttpException();
+        }
         $data = [
             'tabIcon' => '<i data-lucide="bot" class="w-6 h-6 text-blue-400 drop-shadow-[0_0_6px_#3b82f6]"></i>',
             'tabName' => __('sSeo::global.llms'),
@@ -508,16 +480,16 @@ class sSeoController
         if (evo()->getConfig('check_sMultisite', false)) {
             $sMultisite = sMultisite::all();
             if ($sMultisite->isEmpty()) {
-                $file = file_exists(EVO_BASE_PATH . 'llms.txt') ? EVO_BASE_PATH . 'llms.txt' : '';
+                $file = file_exists($this->seoTextPath(EVO_BASE_PATH, 'llms.txt')) ? $this->seoTextPath(EVO_BASE_PATH, 'llms.txt') : '';
                 $editor[] = 'llms';
                 $sites['llms'] = evo()->getConfig('site_name', 'Current website');
                 $llms['llms'] = $file;
             } else {
                 foreach ($sMultisite as $site) {
-                    if (file_exists(EVO_STORAGE_PATH . $site->key . DIRECTORY_SEPARATOR . 'llms.txt')) {
-                        $file = EVO_STORAGE_PATH . $site->key . DIRECTORY_SEPARATOR . 'llms.txt';
-                    } elseif (file_exists(EVO_BASE_PATH . 'llms.txt')) {
-                        $file = EVO_BASE_PATH . 'llms.txt';
+                    if (file_exists($this->seoTextPath(EVO_STORAGE_PATH, 'llms.txt', $site->key ?? ''))) {
+                        $file = $this->seoTextPath(EVO_STORAGE_PATH, 'llms.txt', $site->key ?? '');
+                    } elseif (file_exists($this->seoTextPath(EVO_BASE_PATH, 'llms.txt'))) {
+                        $file = $this->seoTextPath(EVO_BASE_PATH, 'llms.txt');
                     } else {
                         $file = '';
                     }
@@ -527,7 +499,7 @@ class sSeoController
                 }
             }
         } else {
-            $file = file_exists(EVO_BASE_PATH . 'llms.txt') ? EVO_BASE_PATH . 'llms.txt' : '';
+            $file = file_exists($this->seoTextPath(EVO_BASE_PATH, 'llms.txt')) ? $this->seoTextPath(EVO_BASE_PATH, 'llms.txt') : '';
             $editor[] = 'llms';
             $sites['llms'] = evo()->getConfig('site_name', 'Current website');
             $llms['llms'] = $file;
@@ -538,52 +510,99 @@ class sSeoController
     }
 
     /**
-     * Save submitted llms.txt content to the appropriate project or multisite file.
+     * Validate and atomically publish llms text through the shared file policy.
      *
-     * Multisite installations create the site storage directory when needed and write each site's
-     * llms.txt independently. Single-site installations require a non-empty root llms.txt body.
-     * Directory creation uses the shared policy and returns an error before a
-     * failed site's write; previously saved site files are not rolled back.
-     *
-     * @return RedirectResponse 303 to llms GET with the existing success/error flash.
+     * @return RedirectResponse Named GET editor with success or fixed failure flash.
      * @since 1.4.0
      */
     public function updateLlms()
     {
-        $response = $this->editorRedirect('sSeo.llms');
-        if (evo()->getConfig('check_sMultisite', false)) {
-            $sites = sMultisite::all();
-            if ($sites->isEmpty()) {
-                $llms = request()->input('llms', '');
+        return $this->saveSeoTextFile('llms');
+    }
 
-                if (empty($llms)) {
-                    return $response->with('error', trans('sSeo::global.llms_text_empty'));
-                }
-
-                file_put_contents(EVO_BASE_PATH . 'llms.txt', $llms);
-            } else {
-                foreach ($sites as $site) {
-                    try {
-                        $this->ensureDirectory(EVO_STORAGE_PATH . $site->key);
-                    } catch (DirectoryCreationException) {
-                        return $response->with('error', trans('sSeo::global.directory_creation_failed'));
-                    }
-
-                    $llms = request()->input($site->key . '_llms', '');
-                    file_put_contents(EVO_STORAGE_PATH . $site->key . DIRECTORY_SEPARATOR . 'llms.txt', $llms);
-                }
-            }
-        } else {
-            $llms = request()->input('llms', '');
-
-            if (empty($llms)) {
-                return $response->with('error', trans('sSeo::global.llms_text_empty'));
-            }
-
-            file_put_contents(EVO_BASE_PATH . 'llms.txt', $llms);
+    /**
+     * Preflight every expected POST field and path before publishing individual files.
+     *
+     * Missing/non-string fields never clear files; explicit multisite empty text does.
+     * Root empty text retains the existing validation message. An I/O failure keeps
+     * that file's old bytes, but earlier published sites are not rolled back.
+     *
+     * @param string $kind Internal robots or llms selector.
+     * @return RedirectResponse Fixed GET editor and localized flash.
+     * @throws AccessDeniedHttpException Without the dedicated global file capability.
+     * @since 1.4.0
+     */
+    protected function saveSeoTextFile(string $kind)
+    {
+        if (!SeoFileAccess::allows(evo())) {
+            throw new AccessDeniedHttpException();
         }
-
+        $response = $this->editorRedirect('sSeo.' . $kind);
+        $writer = $this->seoTextWriter();
+        $payload = request()->post();
+        $sites = evo()->getConfig('check_sMultisite', false) ? sMultisite::all() : collect();
+        $plan = [];
+        $destinations = [];
+        try {
+            $keys = $sites->isEmpty() ? [null] : $sites->map(fn ($site) => SeoTextFileWriter::siteKey($site->key ?? null))->all();
+            foreach ($keys as $key) {
+                $field = $key === null ? $kind : $key . '_' . $kind;
+                if (!array_key_exists($field, $payload) || !SeoTextFileWriter::accepts($payload[$field])) {
+                    throw new InvalidArgumentException('Invalid or missing SEO text field.');
+                }
+                if ($key === null && $payload[$field] === '') {
+                    return $response->with('error', trans('sSeo::global.' . $kind . '_text_empty'));
+                }
+                $root = $key === null ? EVO_BASE_PATH : EVO_STORAGE_PATH;
+                $path = $writer->destination($root, $kind . '.txt', $key);
+                $identity = PHP_OS_FAMILY === 'Windows' ? strtolower($path) : $path;
+                if (isset($destinations[$identity])) {
+                    throw new InvalidArgumentException('Duplicate SEO text destination.');
+                }
+                $destinations[$identity] = true;
+                $plan[] = [$root, $payload[$field], $key];
+            }
+            $mode = evo()->getConfig('new_folder_permissions', '0755');
+            foreach ($plan as [$root, $content, $key]) {
+                $writer->write($root, $kind . '.txt', $content, $key, $mode);
+            }
+        } catch (InvalidArgumentException $exception) {
+            error_log('sSeo text validation failed: ' . $exception->getMessage());
+            return $response->with('error', trans('sSeo::global.seo_file_invalid_input'));
+        } catch (DirectoryCreationException $exception) {
+            error_log('sSeo text directory failed: ' . ($exception->getPrevious() ?? $exception)->getMessage());
+            return $response->with('error', trans('sSeo::global.directory_creation_failed'));
+        } catch (SeoTextWriteException $exception) {
+            error_log('sSeo text publication failed: ' . ($exception->getPrevious()?->getMessage() ?? $exception->getMessage()));
+            return $response->with('error', trans('sSeo::global.seo_file_write_failed'));
+        }
         return $response->with('success', trans('sSeo::global.success_updated'));
+    }
+
+    /**
+     * Validate editor read paths using the same root/site policy without creating files.
+     *
+     * @param string $root Trusted CMS root.
+     * @param string $filename Fixed text filename.
+     * @param mixed $siteKey Optional stored site key.
+     * @return string Validated local path; existence is checked by the caller.
+     * @throws UnprocessableEntityHttpException On unsafe or obstructed paths.
+     * @since 1.4.0
+     */
+    protected function seoTextPath(string $root, string $filename, mixed $siteKey = null): string
+    {
+        try {
+            return $this->seoTextWriter()->destination($root, $filename, $siteKey);
+        } catch (InvalidArgumentException|DirectoryCreationException $exception) {
+            error_log('sSeo text path failed: ' . $exception->getMessage());
+            throw new UnprocessableEntityHttpException(trans('sSeo::global.seo_file_invalid_input'));
+        }
+    }
+
+    /** Supply the atomic text publisher, independently of PHP configuration serialization. @since 1.4.0 */
+    protected function seoTextWriter(): SeoTextFileWriter
+    {
+        return new SeoTextFileWriter();
     }
 
     /**
@@ -835,7 +854,7 @@ class sSeoController
     }
 
     /**
-     * Establish a site directory before writing robots, llms or a multisite sitemap.
+     * Establish a site directory before generating a multisite sitemap.
      *
      * Failures keep native diagnostics in the server log and propagate to the
      * caller, which either returns a fixed manager error or aborts generation.

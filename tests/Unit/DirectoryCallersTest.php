@@ -202,6 +202,9 @@ class DirectoryCallersTest extends TestCase
                 default => $default,
             };
         });
+        $core->method('isLoggedIn')->with('mgr')->willReturn(true);
+        $core->method('getLoginUserID')->with('mgr')->willReturn(42);
+        $core->method('hasPermission')->willReturn(true);
         $core->method('getChildIds')->willReturn([]);
         $core->expects($cacheClear ? self::once() : self::never())->method('clearCache')->with('full');
         Context::$core = $core;
