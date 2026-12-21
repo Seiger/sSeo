@@ -122,6 +122,31 @@ class SitemapGeneratorsTest extends TestCase
         self::assertCount(1, Context::$diagnostics);
     }
 
+    /** The actual config hook reaches both generators and propagates overflow without publication. @since 1.4.0 */
+    #[DataProvider('budgetGenerators')]
+    public function testConfiguredOutputBudgetReachesGenerator(string $kind): void
+    {
+        Context::$sitemapWriteLimits = ['max_bytes' => 1];
+        $path = $kind === 'root' ? EVO_BASE_PATH . 'sitemap.xml' : EVO_STORAGE_PATH . 'alpha/sitemap.xml';
+        if (!is_dir(dirname($path))) { mkdir(dirname($path), 0700, true); }
+        file_put_contents($path, 'old sitemap');
+        try {
+            $controller = $this->controller();
+            if ($kind === 'root') { $controller->generateSitemap(); }
+            else { $controller->generateMultisiteSitemap(42); }
+            self::fail('Expected output budget failure at the generator caller');
+        } catch (\Seiger\sSeo\Support\SitemapWriteLimitExceeded $exception) {
+            self::assertSame('max_bytes', $exception->limit);
+        }
+        self::assertSame('old sitemap', file_get_contents($path));
+        self::assertFileDoesNotExist($path . '.lock');
+        self::assertSame([], Context::$flash);
+        self::assertCount(1, Context::$diagnostics);
+    }
+
+    /** @return array<string,array{string}> Config transport for each owning generator. @since 1.4.0 */
+    public static function budgetGenerators(): array { return ['root' => ['root'], 'site' => ['site']]; }
+
     /** Bind only configuration/tree reads used by the empty resource generators. @since 1.4.0 */
     private function core(bool $denyTreeRead = false): void
     {

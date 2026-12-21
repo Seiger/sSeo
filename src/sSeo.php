@@ -650,7 +650,7 @@ class sSeo
      * @return void
      * @throws \InvalidArgumentException On an invalid sitemap destination/site key.
      * @throws \Seiger\sSeo\Support\DirectoryCreationException On directory failure.
-     * @throws \Seiger\sSeo\Support\SitemapWriteException On checked publication failure.
+     * @throws \Seiger\sSeo\Support\SitemapWriteException On publication failure or output-budget overflow.
      */
     public function generateSitemap(int $id = 0)
     {

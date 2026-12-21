@@ -88,8 +88,26 @@ Optional metadata is checked independently. Invalid or missing values omit only 
 - `changefreq`: exactly `always`, `hourly`, `daily`, `weekly`, `monthly`, `yearly` or `never`, in lowercase.
 - `priority`: an unsigned decimal string in `[0,1]`, native integer `0`/`1`, or a finite float in that range. Decimal strings retain their precision; string signs, whitespace, comma decimals and exponent notation are rejected. Small native floats are expanded to decimal notation without rounding to zero. No fallback priority is inserted by the writer.
 
-See the [Sitemap protocol](https://www.sitemaps.org/protocol.html). The timestamp and decimal lexical forms above describe this writer's accepted profile. Current generators still format their source dates through Carbon before this boundary; database validation, producer date parsing and sitemap write-size limits remain separate concerns. File publication follows the policy below. No database migration is required.
+See the [Sitemap protocol](https://www.sitemaps.org/protocol.html). The timestamp and decimal lexical forms above describe this writer's accepted profile. Current generators still format their source dates through Carbon before this boundary; database validation and producer date parsing remain separate concerns. Output limits are described below. File publication follows the policy below. No database migration is required.
 
+
+
+### Sitemap output limits
+
+Generators and `writeSitemap()` apply one output budget per complete document. Defaults follow the [Sitemap protocol](https://www.sitemaps.org/protocol.html). Set partial overrides in `core/custom/config/seiger/settings/sSeo.php`:
+
+```php
+'sitemap_write_limits' => [
+    'max_urls' => 50000,
+    'max_bytes' => 52428800,
+],
+```
+
+Each value must be a positive native integer no larger than its default protocol ceiling. Omitted keys retain defaults; unknown keys, a nonarray, numeric strings, booleans, floats, zero, negatives and oversized values raise `InvalidArgumentException`. Zero never disables a budget. These are server-owned settings preserved by configuration saves; there are no manager POST fields, migration or asset changes.
+
+Only emitted URL elements count, after normalization, invalid-row filtering and first-entry deduplication. Bytes are the actual UTF-8 XML after entity encoding, including optional metadata, whitespace, declaration, namespace/opening tag and closing tag. Both exact limits are allowed. Each entry is checked before append, with the complete envelope reserved even for an empty document. Overflow raises `Seiger\sSeo\Support\SitemapWriteLimitExceeded` (a `SitemapWriteException`) whose `limit` is `max_urls` or `max_bytes`. The controller logs and propagates it; no publisher, staging file, sidecar or directory creation starts. Existing XML stays unchanged, and an absent sitemap stays absent. No truncation, partial-success result or automatic splitting/index generation occurs.
+
+This bounds accepted XML, not upstream SQL result arrays, a single entry serializer's temporary allocations, execution time or exact PHP heap use. Output and M-029 reader budgets are independent: the default reader raw-byte cap is 32 MiB, so a larger document accepted by the writer can still exceed the dashboard reader's budget. Configure each within the host's resource capacity; publishing a complete file does not invalidate the existing count cache or relax read authorization/limits. Concurrent/stale-generation behavior and filesystem requirements remain as described below.
 
 ### Sitemap paths and atomic publication
 
@@ -99,7 +117,7 @@ Sitemap, robots and llms share one checked publication protocol, with separate f
 
 Invalid destinations raise `InvalidArgumentException`, directory failures raise `Seiger\sSeo\Support\DirectoryCreationException`, and checked I/O failures raise `Seiger\sSeo\Support\SitemapWriteException` with their original cause. The controller logs server-side diagnostics and propagates the exception through its generators and the `sSeo::generateSitemap()` wrapper; integrations must handle it as failed sitemap publication. This is not a transaction with an already-saved document/product/article. No success notification, rollback of the resource or partial-file repair is performed here.
 
-Concurrent publications are serialized per file; the last completed publisher wins. Generation queries are outside the lock, so an older generation snapshot may still publish later; stale-job detection and sitemap write-size limits are not included. XML encoding, metadata validation, normalization/deduplication and the M-029 reader budgets are unchanged. Replacement creates a new inode, so ownership/ACLs and other metadata need host review. Trusted directory ownership remains required; checks do not isolate hostile path-replacement races, hardlinks or mounts. Native Windows ACL/sharing, network filesystems and crash durability need deployment verification; file synchronization alone does not promise directory-entry durability after power loss. The underlying APIs are documented by PHP: [rename](https://www.php.net/manual/en/function.rename.php), [flock](https://www.php.net/manual/en/function.flock.php), [fsync](https://www.php.net/manual/en/function.fsync.php). No new setting, migration or asset publication is required.
+Concurrent publications are serialized per file; the last completed publisher wins. Generation queries are outside the lock, so an older generation snapshot may still publish later; stale-job detection is not included. Output limits are checked separately before publication. XML encoding, metadata validation, normalization/deduplication and the M-029 reader budgets are unchanged. Replacement creates a new inode, so ownership/ACLs and other metadata need host review. Trusted directory ownership remains required; checks do not isolate hostile path-replacement races, hardlinks or mounts. Native Windows ACL/sharing, network filesystems and crash durability need deployment verification; file synchronization alone does not promise directory-entry durability after power loss. The underlying APIs are documented by PHP: [rename](https://www.php.net/manual/en/function.rename.php), [flock](https://www.php.net/manual/en/function.flock.php), [fsync](https://www.php.net/manual/en/function.fsync.php). No new setting, migration or asset publication is required.
 
 ## Redirects
 

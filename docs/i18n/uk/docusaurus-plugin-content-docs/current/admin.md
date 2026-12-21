@@ -88,8 +88,26 @@ Writer sitemap явно декларує UTF-8 та XML-кодує кожне п
 - `changefreq`: точно `always`, `hourly`, `daily`, `weekly`, `monthly`, `yearly` або `never` у нижньому регістрі.
 - `priority`: десятковий рядок без знака в `[0,1]`, ціле число `0`/`1` або скінченний float у цьому діапазоні. Точність рядків зберігається; знаки, пробіли, десяткова кома й експоненційна нотація в рядках відхиляються. Малі native float розгортаються в десяткову нотацію без округлення до нуля. Writer не підставляє fallback priority.
 
-Джерело: [протокол Sitemap](https://www.sitemaps.org/protocol.html). Наведені форми timestamp і decimal описують прийнятий writer-ом профіль вводу. Чинні генератори й надалі форматують вихідні дати через Carbon до цієї межі; валідація БД, парсинг дат у генераторах і ліміти розміру записуваного sitemap залишаються окремими питаннями. Публікація файла працює за описаною нижче політикою. Міграція БД не потрібна.
+Джерело: [протокол Sitemap](https://www.sitemaps.org/protocol.html). Наведені форми timestamp і decimal описують прийнятий writer-ом профіль вводу. Чинні генератори й надалі форматують вихідні дати через Carbon до цієї межі; валідація БД і парсинг дат у генераторах залишаються окремими питаннями. Ліміти вихідного XML описані нижче. Публікація файла працює за описаною нижче політикою. Міграція БД не потрібна.
 
+
+
+### Ліміти вихідного sitemap
+
+Генератори та `writeSitemap()` застосовують окремий бюджет до кожного повного документа. Defaults відповідають [протоколу Sitemap](https://www.sitemaps.org/protocol.html). Часткові overrides задаються у `core/custom/config/seiger/settings/sSeo.php`:
+
+```php
+'sitemap_write_limits' => [
+    'max_urls' => 50000,
+    'max_bytes' => 52428800,
+],
+```
+
+Значення — додатні native integers, не більші за відповідний default протоколу. Пропущений ключ лишає default; невідомі ключі, nonarray, numeric strings, boolean, float, нуль, від'ємні та завищені значення спричиняють `InvalidArgumentException`. Нуль не вимикає бюджет. Це серверні налаштування, які зберігає наявний config writer; manager POST fields, міграції чи зміни assets не додаються.
+
+Рахуються лише включені URL-елементи після нормалізації, пропуску невалідних рядків і dedup за першим записом. Байти — фактичний UTF-8 XML після entity encoding, включно з optional metadata, whitespace, declaration, namespace/opening tag і closing tag. Точна межа дозволена. Кожен елемент перевіряється до append; повна обгортка резервується навіть для порожнього документа. Перевищення кидає `Seiger\sSeo\Support\SitemapWriteLimitExceeded`, нащадок `SitemapWriteException`, з полем `limit` — `max_urls` або `max_bytes`. Controller логує й передає виняток; publisher, stage, sidecar і створення каталогів не запускаються. Старий XML лишається незмінним, початково відсутній sitemap — відсутнім. Обрізання, часткового успіху чи автоматичного splitting/index generation немає.
+
+Обмежується прийнятий XML, а не попередні SQL result arrays, тимчасові allocations серіалізації одного entry, час виконання чи точний PHP heap. Бюджети запису й читання M-029 незалежні: default reader raw-byte cap —32 MiB, тому більший документ, дозволений writer, може перевищити бюджет dashboard reader. Налаштовуй кожен бюджет у межах ресурсів host; публікація повного файла не інвалідує наявний count cache і не послаблює read authorization/limits. Конкурентність/stale-generation та вимоги файлової системи лишаються описаними нижче.
 
 ### Шляхи sitemap та атомарна публікація
 
@@ -99,7 +117,7 @@ Sitemap, robots і llms використовують спільний перев
 
 Некоректна ціль спричиняє `InvalidArgumentException`, помилка каталогу — `Seiger\sSeo\Support\DirectoryCreationException`, а перевірена I/O-відмова — `Seiger\sSeo\Support\SitemapWriteException` з первісною причиною. Controller записує діагностику на сервері й передає виняток через генератори та wrapper `sSeo::generateSitemap()`; інтеграції мають обробляти це як невдалу публікацію sitemap. Це не транзакція з уже збереженим документом/товаром/статтею. Повідомлення про успіх, відкат ресурсу чи repair часткового файла тут не виконуються.
 
-Конкурентні публікації серіалізуються для кожного файла; перемагає останній завершений writer. Запити генерації перебувають поза lock, тому старіший snapshot може бути опублікований пізніше; stale-job detection та ліміти розміру запису сюди не входять. XML-кодування, перевірка metadata, нормалізація/dedup і бюджети reader M-029 не змінені. Заміна створює новий inode: ownership/ACL та інші metadata потребують перевірки на host. Права каталогів мають виключати вороже підмінювання шляхів; checks не ізолюють path-replacement races, hardlinks чи mounts. Native Windows ACL/sharing, network FS і crash durability потребують перевірки середовища; file sync сам по собі не гарантує directory-entry durability після втрати живлення. Контракти PHP: [rename](https://www.php.net/manual/en/function.rename.php), [flock](https://www.php.net/manual/en/function.flock.php), [fsync](https://www.php.net/manual/en/function.fsync.php). Нових налаштувань, міграцій чи публікації assets немає.
+Конкурентні публікації серіалізуються для кожного файла; перемагає останній завершений writer. Запити генерації перебувають поза lock, тому старіший snapshot може бути опублікований пізніше; stale-job detection сюди не входить. Ліміти вихідного XML окремо перевіряються до публікації. XML-кодування, перевірка metadata, нормалізація/dedup і бюджети reader M-029 не змінені. Заміна створює новий inode: ownership/ACL та інші metadata потребують перевірки на host. Права каталогів мають виключати вороже підмінювання шляхів; checks не ізолюють path-replacement races, hardlinks чи mounts. Native Windows ACL/sharing, network FS і crash durability потребують перевірки середовища; file sync сам по собі не гарантує directory-entry durability після втрати живлення. Контракти PHP: [rename](https://www.php.net/manual/en/function.rename.php), [flock](https://www.php.net/manual/en/function.flock.php), [fsync](https://www.php.net/manual/en/function.fsync.php). Нових налаштувань, міграцій чи публікації assets немає.
 
 ## Перенаправлення
 

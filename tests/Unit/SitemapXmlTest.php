@@ -265,6 +265,8 @@ class SitemapXmlTest extends TestCase
             public function __construct(private string $root) {}
             /** Avoid CMS construction while using the production path/publication policy. @since 1.4.0 */
             protected function sitemapWriter(): SitemapFileWriter { return new SitemapFileWriter($this->root, $this->root . '/storage'); }
+            /** Keep protocol defaults without booting the config/application container. @since 1.4.0 */
+            protected function sitemapWriteLimits(): mixed { return []; }
         };
         $controller->writeSitemap($this->file, $rows);
         $xml = file_get_contents($this->file);

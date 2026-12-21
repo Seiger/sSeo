@@ -41,6 +41,8 @@ use Seiger\sSeo\Support\SitemapReadException;
 use Seiger\sSeo\Support\SitemapXml;
 use Seiger\sSeo\Support\SitemapFileWriter;
 use Seiger\sSeo\Support\SitemapWriteException;
+use Seiger\sSeo\Support\SitemapWriteBudget;
+use Seiger\sSeo\Support\SitemapWriteLimitExceeded;
 use Seiger\sSeo\Support\SitemapLimitExceeded;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\HttpKernel\Exception\UnprocessableEntityHttpException;
@@ -1287,47 +1289,54 @@ class sSeoController
      * Existing loc normalization and first-entry deduplication remain in effect.
      * The complete document is published atomically only to the configured root or
      * one site sitemap. Checked failures propagate to the caller; previous XML is
-     * retained before replacement. No manager success flash is emitted here.
+     * retained before replacement. Output URL/byte limits are checked before append
+     * and before opening the publisher. No manager success flash is emitted here.
      *
      * @param string $file Absolute configured root or one-segment site sitemap.xml.
      * @param array<array-key, mixed> $urls Raw entries; valid rows have loc and optional lastmod/changefreq/priority.
      * @return void After successful publication.
      * @throws InvalidArgumentException On paths outside the fixed root/site layouts.
      * @throws DirectoryCreationException On an obstructed/missing unwritable directory.
+     * @throws SitemapWriteLimitExceeded On output URL/byte overflow, before file operations.
      * @throws SitemapWriteException On checked publication failure.
      */
     public function writeSitemap(string $file, array $urls): void
     {
-        // Start the XML structure
-        $sitemap = '<?xml version="1.0" encoding="UTF-8"?>' . PHP_EOL;
-        $sitemap .= '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' . PHP_EOL;
-
-        // Loop through each URL and add it to the sitemap
-        $seen = [];
-        foreach ($urls as $url) {
-            if (!is_array($url) || !SitemapXml::isText($url['loc'] ?? null)) {
-                continue;
-            }
-            $loc = $this->normalizeSitemapLoc($url['loc']);
-            if ($loc === '' || isset($seen[$loc])) {
-                continue;
-            }
-            $entry = SitemapXml::entry(['loc' => $loc] + $url);
-            if ($entry !== null) {
-                $seen[$loc] = true;
-                $sitemap .= $entry;
-            }
-        }
-
-        // Close the XML structure
-        $sitemap .= '</urlset>' . PHP_EOL;
-
         try {
+            $header = '<?xml version="1.0" encoding="UTF-8"?>' . PHP_EOL
+                . '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' . PHP_EOL;
+            $footer = '</urlset>' . PHP_EOL;
+            $budget = new SitemapWriteBudget($this->sitemapWriteLimits(), strlen($header) + strlen($footer));
+            $sitemap = $header;
+            $seen = [];
+            foreach ($urls as $url) {
+                if (!is_array($url) || !SitemapXml::isText($url['loc'] ?? null)) { continue; }
+                $loc = $this->normalizeSitemapLoc($url['loc']);
+                if ($loc === '' || isset($seen[$loc])) { continue; }
+                $entry = SitemapXml::entry(['loc' => $loc] + $url);
+                if ($entry !== null) {
+                    $budget->accept($entry);
+                    $seen[$loc] = true;
+                    $sitemap .= $entry;
+                }
+            }
+            $sitemap .= $footer;
             $this->sitemapWriter()->publish($file, $sitemap);
         } catch (InvalidArgumentException|DirectoryCreationException|SitemapWriteException $exception) {
             error_log('sSeo sitemap publication failed: ' . ($exception->getPrevious() ?? $exception)->getMessage());
             throw $exception;
         }
+    }
+
+    /**
+     * Read operator-only output limits independently of reader traversal budgets.
+     *
+     * @return mixed Raw partial overrides, validated before serialization/publication.
+     * @since 1.4.0
+     */
+    protected function sitemapWriteLimits(): mixed
+    {
+        return config('seiger.settings.sSeo.sitemap_write_limits', []);
     }
 
     /**

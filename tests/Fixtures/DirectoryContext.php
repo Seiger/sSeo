@@ -19,6 +19,7 @@ final class Context
     public static array $sites = [];
     public static array $flash = [];
     public static array $diagnostics = [];
+    public static mixed $sitemapWriteLimits = [];
 }
 
 /**
@@ -201,3 +202,10 @@ function route(string $name, array $parameters = [], bool $absolute = true): str
  * @since 1.4.0
  */
 function error_log(string $message): bool { Context::$diagnostics[] = $message; return true; }
+
+/** Supply only the writer config seam without constructing a CMS application. @since 1.4.0 */
+function config(string $key, mixed $default = null): mixed
+{
+    if ($key !== 'seiger.settings.sSeo.sitemap_write_limits') { throw new \LogicException('Unexpected fixture config key'); }
+    return Context::$sitemapWriteLimits;
+}

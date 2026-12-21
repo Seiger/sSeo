@@ -22,6 +22,11 @@
         "max_uncompressed_bytes" => 67108864,
         "max_time_ms" => 2000,
     ],
+    // Output limits: positive native integers, bounded by Sitemap protocol maxima.
+    "sitemap_write_limits" => [
+        "max_urls" => 50000,
+        "max_bytes" => 52428800,
+    ],
     "product_attribute_aliases" => [],
     // Only these exact snippet names may run from original SEO fallback templates.
     "template_snippet_allowlist" => [],
