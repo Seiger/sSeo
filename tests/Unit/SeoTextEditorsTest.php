@@ -215,6 +215,19 @@ class SeoTextEditorsTest extends TestCase
     /** Assert the existing named GET/303/no-store contract on success and failure. @since 1.4.0 */
     private function save(string $kind, object $controller): void
     {
+        if (!Context::$request->request->has('_sseo_versions')) {
+            $versions = [];
+            foreach (Context::$request->post() as $field => $text) {
+                if ($field !== $kind && !str_ends_with($field, '_' . $kind)) { continue; }
+                $key = $field === $kind ? null : substr($field, 0, -strlen('_' . $kind));
+                try {
+                    $versions[$field] = (new SeoTextFileWriter())->snapshot($key === null ? EVO_BASE_PATH : EVO_STORAGE_PATH, $kind . '.txt', $key, EVO_BASE_PATH)['version'];
+                } catch (\InvalidArgumentException|\Seiger\sSeo\Support\DirectoryCreationException) {
+                    $versions[$field] = 'sseo-text-v1:' . str_repeat('0', 64);
+                }
+            }
+            Context::$request->request->set('_sseo_versions', $versions);
+        }
         $method = $kind === 'robots' ? 'updateRobots' : 'updateLlms';
         $controller->$method();
         self::assertSame(['path' => '/sseo/' . $kind, 'status' => 303, 'headers' => ['Cache-Control' => 'no-store']], Context::$navigation);

@@ -103,6 +103,10 @@ class GlobalEditorReturnTest extends TestCase
             'robots', 'llms' => [$editor => $scenario === 'invalid' ? '' : 'saved file'],
         };
         $payload['_token'] = 'fixture-current-token';
+        if (in_array($editor, ['robots', 'llms'], true)) {
+            $payload['_sseo_versions'] = [$editor => (new \Seiger\sSeo\Support\SeoTextFileWriter())
+                ->snapshot(EVO_BASE_PATH, $editor . '.txt', null, EVO_BASE_PATH)['version']];
+        }
         $request = Request::create('https://poisoned.test/shop/sseo/' . $editor . '?a=6&return_url=https://other.test/',
             'POST', $payload, [], [], ['SCRIPT_NAME' => '/shop/index.php', 'SCRIPT_FILENAME' => '/fixture/index.php']);
         $store = new Store('sseo-editor-return', new ArraySessionHandler(120));

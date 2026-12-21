@@ -33,7 +33,14 @@
                     </span>
                     <div x-ref="content" x-bind:style="open ? 'min-height:' + $refs.content.scrollHeight + 'px' : 'max-height: 0px'" class="s-meta-block-content">
                         <div class="p-6 space-y-6">
-                            <textarea name="{{$key}}" id="{{$key}}" onchange="documentDirty=true;">{{"\n" . (trim($llm ?? '') ? file_get_contents($llm) : '')}}</textarea>
+                            <input type="hidden" name="_sseo_versions[{{$key}}]" value="{{$fileSnapshots[$key]['version']}}">
+                            <textarea name="{{$key}}" id="{{$key}}" onchange="documentDirty=true;">{{"\n" . $fileSnapshots[$key]['input']}}</textarea>
+                            @if($fileSnapshots[$key]['changed'])
+                                <details class="mt-3" open>
+                                    <summary>@lang('sSeo::global.seo_file_current_text')</summary>
+                                    <pre class="whitespace-pre-wrap">{{"\n" . $fileSnapshots[$key]['content']}}</pre>
+                                </details>
+                            @endif
                         </div>
                     </div>
                 </div>

@@ -220,6 +220,14 @@ class DirectoryCallersTest extends TestCase
      */
     private function invoke(string $scenario, object $controller): void
     {
+        if (in_array($scenario, ['robots', 'llms'], true)) {
+            try {
+                $version = (new \Seiger\sSeo\Support\SeoTextFileWriter())->snapshot(EVO_STORAGE_PATH, $scenario . '.txt', 'alpha', EVO_BASE_PATH)['version'];
+            } catch (\InvalidArgumentException|DirectoryCreationException) {
+                $version = 'sseo-text-v1:' . str_repeat('0', 64);
+            }
+            Context::$request->request->set('_sseo_versions', ['alpha_' . $scenario => $version]);
+        }
         match ($scenario) {
             'robots' => $controller->updateRobots(),
             'llms' => $controller->updateLlms(),

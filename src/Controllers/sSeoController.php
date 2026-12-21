@@ -28,6 +28,7 @@ use Seiger\sSeo\Support\SettingsFileWriter;
 use Seiger\sSeo\Support\SettingsWriteException;
 use Seiger\sSeo\Support\SeoTextFileWriter;
 use Seiger\sSeo\Support\SeoTextWriteException;
+use Seiger\sSeo\Support\SeoTextConflictException;
 use Seiger\sSeo\Support\SeoFileAccess;
 use Seiger\sSeo\Support\SeoTemplateAccess;
 use Seiger\sSeo\Support\SeoSettingsAccess;
@@ -385,19 +386,12 @@ class sSeoController
     }
 
     /**
-     * Retrieves the robots.txt file for the current site or multisite setup.
+     * Authorize and prepare the robots editor from one captured text/version pair per file.
      *
-     * This method checks if the `sMultisite` configuration is enabled and retrieves the `robots.txt`
-     * file for each site in the multisite setup. If the multisite is not enabled, it checks for the
-     * existence of a single `robots.txt` file for the current site. The method also prepares the necessary
-     * data for rendering a code editor, specifically `Codemirror`, for editing the robots.txt file(s).
+     * Root/sample fallback is resolved before rendering. A scoped session draft is
+     * shown alongside current saved text; the template never reopens source files.
      *
-     * - If multisite is enabled, it fetches the corresponding `robots.txt` files for each site.
-     * - If multisite is disabled, it retrieves the `robots.txt` file for the current site.
-     * - In both cases, the file's path is checked, and if the file exists, it's assigned to the `$robots` variable.
-     * - A `Codemirror` editor instance is prepared for editing the robots.txt files.
-     *
-     * @return \Illuminate\View\View The view with the robots.txt file(s), site data, and code editor instance.
+     * @return \Illuminate\View\View Editor paths, snapshots, labels and CodeMirror assets.
      */
     public function robots()
     {
@@ -409,47 +403,9 @@ class sSeoController
             'tabName' => __('sSeo::global.robots'),
         ];
 
-        $sites = [];
-        $editor = [];
-        $robots = [];
-
-        if (evo()->getConfig('check_sMultisite', false)) {
-            $sMultisite = sMultisite::all();
-            if ($sMultisite->isEmpty()) {
-                if (file_exists($this->seoTextPath(EVO_BASE_PATH, 'robots.txt'))) {
-                    $file = $this->seoTextPath(EVO_BASE_PATH, 'robots.txt');
-                } else {
-                    $file = '';
-                }
-                $editor[] = 'robots';
-                $robots['robots'] = $file;
-            } else {
-                foreach ($sMultisite as $site) {
-                    if (file_exists($this->seoTextPath(EVO_STORAGE_PATH, 'robots.txt', $site->key ?? ''))) {
-                        $file = $this->seoTextPath(EVO_STORAGE_PATH, 'robots.txt', $site->key ?? '');
-                    } elseif (file_exists($this->seoTextPath(EVO_BASE_PATH, 'robots.txt'))) {
-                        $file = $this->seoTextPath(EVO_BASE_PATH, 'robots.txt');
-                    } else {
-                        $file = '';
-                    }
-                    $editor[] = $site->key . '_robots';
-                    $sites[$site->key . '_robots'] = $site->site_name;
-                    $robots[$site->key . '_robots'] = $file;
-                }
-            }
-        } else {
-            if (file_exists($this->seoTextPath(EVO_BASE_PATH, 'robots.txt'))) {
-                $file = $this->seoTextPath(EVO_BASE_PATH, 'robots.txt');
-            } else {
-                $file = '';
-            }
-            $editor[] = 'robots';
-            $sites['robots'] = evo()->getConfig('site_name', 'Current website');
-            $robots['robots'] = $file;
-        }
-
-        $codeEditor = $this->textEditor(implode(',', $editor), '500px', 'Codemirror');
-        return $this->view('robotsTab', array_merge($data, compact('robots', 'sites', 'editor', 'codeEditor')));
+        $editorData = $this->seoTextEditorData('robots');
+        $codeEditor = $this->textEditor(implode(',', $editorData['editor']), '500px', 'Codemirror');
+        return $this->view('robotsTab', array_merge($data, $editorData, compact('codeEditor')));
     }
 
     /**
@@ -466,8 +422,9 @@ class sSeoController
     /**
      * Prepare llms.txt files for editing in the manager.
      *
-     * The method mirrors robots.txt handling: a single-site installation edits the project root file,
-     * while multisite installations prefer a site-specific storage file and fall back to the root file.
+     * Snapshot/version capture mirrors robots handling, without the robots sample.
+     * Scoped conflict drafts are paired with current saved text before rendering;
+     * source files are not reopened by the Blade template.
      *
      * @return \Illuminate\View\View The view with llms.txt file paths, site names, and code editor setup.
      * @since 1.4.0
@@ -482,40 +439,9 @@ class sSeoController
             'tabName' => __('sSeo::global.llms'),
         ];
 
-        $sites = [];
-        $editor = [];
-        $llms = [];
-
-        if (evo()->getConfig('check_sMultisite', false)) {
-            $sMultisite = sMultisite::all();
-            if ($sMultisite->isEmpty()) {
-                $file = file_exists($this->seoTextPath(EVO_BASE_PATH, 'llms.txt')) ? $this->seoTextPath(EVO_BASE_PATH, 'llms.txt') : '';
-                $editor[] = 'llms';
-                $sites['llms'] = evo()->getConfig('site_name', 'Current website');
-                $llms['llms'] = $file;
-            } else {
-                foreach ($sMultisite as $site) {
-                    if (file_exists($this->seoTextPath(EVO_STORAGE_PATH, 'llms.txt', $site->key ?? ''))) {
-                        $file = $this->seoTextPath(EVO_STORAGE_PATH, 'llms.txt', $site->key ?? '');
-                    } elseif (file_exists($this->seoTextPath(EVO_BASE_PATH, 'llms.txt'))) {
-                        $file = $this->seoTextPath(EVO_BASE_PATH, 'llms.txt');
-                    } else {
-                        $file = '';
-                    }
-                    $editor[] = $site->key . '_llms';
-                    $sites[$site->key . '_llms'] = $site->site_name;
-                    $llms[$site->key . '_llms'] = $file;
-                }
-            }
-        } else {
-            $file = file_exists($this->seoTextPath(EVO_BASE_PATH, 'llms.txt')) ? $this->seoTextPath(EVO_BASE_PATH, 'llms.txt') : '';
-            $editor[] = 'llms';
-            $sites['llms'] = evo()->getConfig('site_name', 'Current website');
-            $llms['llms'] = $file;
-        }
-
-        $codeEditor = $this->textEditor(implode(',', $editor), '500px', 'Codemirror');
-        return $this->view('llmsTab', array_merge($data, compact('llms', 'sites', 'editor', 'codeEditor')));
+        $editorData = $this->seoTextEditorData('llms');
+        $codeEditor = $this->textEditor(implode(',', $editorData['editor']), '500px', 'Codemirror');
+        return $this->view('llmsTab', array_merge($data, $editorData, compact('codeEditor')));
     }
 
     /**
@@ -530,11 +456,51 @@ class sSeoController
     }
 
     /**
+     * Prepare captured text/version pairs and scoped conflict drafts after authorization.
+     *
+     * Missing targets use the same root/sample fallback as the guarded writer.
+     * Views never reopen source files; each hidden version describes displayed
+     * saved bytes. A recovered draft gets a fresh version and a current-text preview.
+     *
+     * @return array Editor paths, labels, field IDs and literal captured/draft strings.
+     * @since 1.4.0
+     */
+    protected function seoTextEditorData(string $kind): array
+    {
+        $writer = $this->seoTextWriter();
+        $registry = evo()->getConfig('check_sMultisite', false) ? sMultisite::all() : collect();
+        $paths = $sites = $fileSnapshots = [];
+        try {
+            $rows = $registry->isEmpty() ? [null] : $registry->all();
+            foreach ($rows as $site) {
+                $key = $site === null ? null : SeoTextFileWriter::siteKey($site->key ?? null);
+                $field = $key === null ? $kind : $key . '_' . $kind;
+                if (isset($fileSnapshots[$field])) { throw new InvalidArgumentException('Duplicate SEO text editor.'); }
+                $snapshot = $writer->snapshot($key === null ? EVO_BASE_PATH : EVO_STORAGE_PATH, $kind . '.txt', $key, EVO_BASE_PATH);
+                $draft = request()->hasSession() ? request()->session()->getOldInput('sseo_text_draft.' . $kind . '.' . $field) : null;
+                $snapshot['hasDraft'] = SeoTextFileWriter::accepts($draft);
+                $snapshot['input'] = $snapshot['hasDraft'] ? $draft : $snapshot['content'];
+                $snapshot['changed'] = $snapshot['hasDraft'] && $draft !== $snapshot['content'];
+                $fileSnapshots[$field] = $snapshot;
+                $paths[$field] = $snapshot['path'];
+                $sites[$field] = $site === null ? evo()->getConfig('site_name', 'Current website') : ($site->site_name ?? $key);
+            }
+        } catch (InvalidArgumentException|DirectoryCreationException|SeoTextWriteException $exception) {
+            error_log('sSeo text snapshot failed: ' . $exception->getMessage());
+            throw new UnprocessableEntityHttpException(trans('sSeo::global.seo_file_invalid_input'), $exception);
+        }
+        return [$kind => $paths, 'sites' => $sites, 'editor' => array_keys($paths), 'fileSnapshots' => $fileSnapshots];
+    }
+
+    /**
      * Preflight every expected POST field and path before publishing individual files.
      *
      * Missing/non-string fields never clear files; explicit multisite empty text does.
-     * Root empty text retains the existing validation message. An I/O failure keeps
-     * that file's old bytes, but earlier published sites are not rolled back.
+     * Root empty text retains the existing validation message. Every editor version
+     * is required before writing. Conflicts restore only allowlisted submitted text
+     * through a scoped session draft; a fresh GET captures current comparison bytes.
+     * An I/O failure or conflict keeps that file's old bytes, but earlier published
+     * sites are not rolled back.
      *
      * @param string $kind Internal robots or llms selector.
      * @return RedirectResponse Fixed GET editor and localized flash.
@@ -569,12 +535,24 @@ class sSeoController
                     throw new InvalidArgumentException('Duplicate SEO text destination.');
                 }
                 $destinations[$identity] = true;
-                $plan[] = [$root, $payload[$field], $key];
+                $plan[$field] = [$root, $payload[$field], $key];
+            }
+            $versions = $payload['_sseo_versions'] ?? null;
+            if (!is_array($versions) || count($versions) !== count($plan) || array_diff_key($versions, $plan) !== []) {
+                throw new SeoTextConflictException('Missing or invalid SEO editor versions.');
+            }
+            foreach ($plan as $field => $_entry) {
+                if (!SeoTextFileWriter::isVersion($versions[$field] ?? null)) { throw new SeoTextConflictException('Missing or invalid SEO editor version.'); }
             }
             $mode = evo()->getConfig('new_folder_permissions', '0755');
-            foreach ($plan as [$root, $content, $key]) {
-                $writer->write($root, $kind . '.txt', $content, $key, $mode);
+            foreach ($plan as $field => [$root, $content, $key]) {
+                $writer->writeIfVersion($root, $kind . '.txt', $content, $versions[$field], $key, $mode, EVO_BASE_PATH);
             }
+        } catch (SeoTextConflictException $exception) {
+            $draft = [];
+            foreach ($plan as $field => $_entry) { $draft[$field] = $payload[$field]; }
+            return $response->withInput(['sseo_text_draft' => [$kind => $draft]])
+                ->with('error', trans('sSeo::global.seo_file_conflict'));
         } catch (InvalidArgumentException $exception) {
             error_log('sSeo text validation failed: ' . $exception->getMessage());
             return $response->with('error', trans('sSeo::global.seo_file_invalid_input'));

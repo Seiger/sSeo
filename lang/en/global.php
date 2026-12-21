@@ -55,6 +55,8 @@
     'settings_invalid_input' => 'Invalid configuration fields or values. Check the submitted modes, switches and parameter names.',
     'seo_file_invalid_input' => 'Invalid or missing robots/llms text or file path. The batch could not be completed.',
     'seo_file_write_failed' => 'The file could not be saved. Its previous content was retained; earlier files in this batch may have been saved.',
+    'seo_file_conflict' => 'The file changed after this form was opened, or the form needs reloading. Your text is restored in the editor. Review the current saved text before saving again. Earlier files in this batch may already have been saved.',
+    'seo_file_current_text' => 'Current saved text — compare before saving again',
     'resource_seo_invalid_input' => 'Invalid resource SEO data. Check the submitted fields, languages and site.',
     'directory_creation_failed' => 'Could not create the storage directory. Check directory permissions and server diagnostics, then try again.',
     'old_url' => 'Old URL',

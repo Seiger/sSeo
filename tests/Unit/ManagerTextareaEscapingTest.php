@@ -248,6 +248,12 @@ class ManagerTextareaEscapingTest extends TestCase
 
         $compiler = new BladeCompiler(new Filesystem(), self::$directory);
         $compiled = $compiler->compileString($matches[0][$index]);
+        if ($file !== 'templatesTab.blade.php') {
+            $kind = $file === 'robotsTab.blade.php' ? 'robots' : 'llms';
+            $snapshot = (new \Seiger\sSeo\Support\SeoTextFileWriter())->snapshot(self::$directory, $kind . '.txt');
+            $snapshot['input'] = $snapshot['content'];
+            $data['fileSnapshots'] = [$data['key'] => $snapshot];
+        }
         extract($data, EXTR_SKIP);
         $level = ob_get_level();
         ob_start();

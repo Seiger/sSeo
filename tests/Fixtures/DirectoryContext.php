@@ -18,6 +18,7 @@ final class Context
     public static ?Request $request = null;
     public static array $sites = [];
     public static array $flash = [];
+    public static array $oldInput = [];
     public static array $diagnostics = [];
     public static mixed $sitemapWriteLimits = [];
 }
@@ -144,6 +145,9 @@ final class Redirect
      * @since 1.4.0
      */
     public function with(string $key, string $value): self { Context::$flash[$key] = $value; return $this; }
+
+    /** Record only the controller's scoped draft payload, without a session backend. @since 1.4.0 */
+    public function withInput(array $input): self { Context::$oldInput = $input; return $this; }
 }
 
 /**
