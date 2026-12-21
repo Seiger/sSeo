@@ -68,6 +68,40 @@ class SitemapStreamingTest extends TestCase
         rmdir($this->root);
     }
 
+    /**
+     * Look up only live primary assignments for the output site, once per page including
+     * language duplicates. A secondary membership must not determine the product URL.
+     * @since 1.4.0
+     */
+    #[DataProvider('layouts')]
+    public function testCategoryLinksAreBatchedAndScoped(bool $site): void
+    {
+        Context::$linkRule = 'category';
+        $db = $this->database->getConnection();
+        $pivot = $db->table('product_categories');
+        $pivot->update(['scope' => 'other']);
+        $scope = $site ? 'primary_alpha' : 'primary';
+        $pivot->insert([
+            ['product' => 1, 'category' => 12, 'scope' => 'primary_other'],
+            ['product' => 1, 'category' => 13, 'scope' => $scope],
+            ['product' => 2, 'category' => 14, 'scope' => $scope],
+            ['product' => 125, 'category' => 15, 'scope' => $scope],
+            ['product' => 300, 'category' => 16, 'scope' => $scope],
+        ]);
+        $db->table('site_content')->where('id', 14)->update(['deleted' => 1]);
+        $db->enableQueryLog();
+        $this->generate($this->controller(), $site);
+        $lookups = array_filter($db->getQueryLog(), static fn ($q) => str_contains($q['query'], 'pivot_category'));
+        self::assertCount(3, $lookups);
+        $xml = file_get_contents($this->file($site));
+        $root = $site ? 77 : 76;
+        foreach ([1 => 13, 2 => $root, 3 => $root, 125 => 15, 300 => 16] as $id => $category) {
+            foreach (['', 'en/'] as $lang) {
+                self::assertStringContainsString("https://example.test/{$lang}category-{$category}/product-{$id}</loc>", $xml);
+            }
+        }
+    }
+
     /** Three SQL pages per producer retain languages straddling pages and final raw-duplicate metadata. @since 1.4.0 */
     #[DataProvider('layouts')]
     public function testPagedGenerators(bool $site): void
@@ -201,7 +235,7 @@ class SitemapStreamingTest extends TestCase
                 $table->string('link'); $table->string('editedon')->default('2026-12-21'); $table->string('updated_at')->default('2026-12-21');
             });
         }
-        $schema->create('product_categories', static function (Blueprint $table): void { $table->integer('product'); $table->integer('category'); });
+        $schema->create('product_categories', static function (Blueprint $table): void { $table->integer('product'); $table->integer('category'); $table->string('scope')->default('primary'); });
         $schema->create('s_seo', static function (Blueprint $table): void {
             $table->increments('seoid'); $table->integer('resource_id'); $table->string('resource_type');
             $table->string('domain_key')->default('alpha'); $table->string('lang');

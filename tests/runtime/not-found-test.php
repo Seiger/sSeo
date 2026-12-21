@@ -45,17 +45,27 @@ if ($mode !== null) {
     define('EVO_STORAGE_PATH', $directory . '/storage/');
     define('EVO_BASE_PATH', $directory . '/public/');
     define('EVO_BASE_URL', '/');
+    define('EVO_SITE_URL', 'https://site.test/');
     $GLOBALS['seoApp'] = new Illuminate\Container\Container();
     $container = app();
     $redirects = in_array($mode, ['missing-request-redirects', 'redirect'], true);
     $container->instance('config', new Illuminate\Config\Repository([
         'seiger' => ['settings' => ['sSeo' => ['redirects_enabled' => $redirects]]],
     ]));
-    $GLOBALS['seoFixture'] = new class($mode) {
+    /** Supply the Core type required by the stored redirect adapter in this isolated listener. @since 1.4.0 */
+    $GLOBALS['seoFixture'] = new class($mode) extends \EvolutionCMS\Core {
         private string $mode;
         public function __construct(string $mode) { $this->mode = $mode; }
-        public function getConfig($key, $default = null) {
+        /** Resolve only the fixture's site selection. @since 1.4.0 */
+        public function getConfig($key = '', $default = null) {
             return ['check_sMultisite' => $this->mode !== 'single-site', 'site_key' => $this->mode === 'fallback' ? 'other' : 'test'][$key] ?? $default;
+        }
+        /** Capture the status and stop this subprocess without booting a session. @since 1.4.0 */
+        public function sendRedirect(string $url, int $count_attempts = 0, string $type = '', string|int $responseCode = '', bool $allowExternal = false): never
+        {
+            if ($url !== '/new-tour' || $allowExternal) { throw new RuntimeException('Unexpected redirect target'); }
+            http_response_code((int)$responseCode);
+            exit;
         }
     };
     $dispatcher = new Illuminate\Events\Dispatcher($container);

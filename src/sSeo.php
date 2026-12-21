@@ -13,6 +13,7 @@ use Seiger\sSeo\Controllers\sSeoController;
 use Seiger\sSeo\Models\sSeoModel;
 use Seiger\sSeo\Support\AnalyticsIdParser;
 use Seiger\sSeo\Support\CanonicalUrl;
+use Seiger\sSeo\Support\SitemapQueue;
 use Seiger\sSeo\Support\TrustedOrigin;
 use Seiger\sSeo\Support\FastTagParser;
 use Seiger\sSeo\Support\MetaBuilder;
@@ -612,40 +613,39 @@ class sSeo
     }
 
     /**
-     * Generate sitemap.xml file.
+     * Request automatic publication after a resource or article save.
      *
-     * This method generates a sitemap file by fetching resources from the Evolution CMS (including
-     * site content, sCommerce products, and sArticles publications). The method renders an XML structure
-     * and saves the contents to the "sitemap.xml" file in the MODX base path.
+     * Resolve the owning root before leaving the manager request. A healthy sTask runner
+     * publishes later. Otherwise use the same synchronous publisher and propagate its errors.
+     * Direct controller calls always publish immediately, including calls from the worker.
      *
-     * - It considers settings from `seiger.settings.sSeo.generate_sitemap` to decide whether to generate
-     *   the sitemap.
-     * - It gathers the URLs from site content, sCommerce products, and sArticles publications, including
-     *   their metadata like `lastmod`, `changefreq`, and `priority`.
-     * - The sitemap file is saved as "sitemap.xml" in the base path of the MODX site.
-     *
-     * Path, directory and checked publication errors propagate from the controller.
-     * Publication is atomic per sitemap, not a transaction with an earlier resource
-     * save; integrations must handle a failed regeneration separately.
-     *
-     * @param int $id Saved resource used to select its multisite root when enabled.
+     * @param int $id Saved resource or article parent used to select the multisite root.
      * @return void
-     * @throws \InvalidArgumentException On an invalid sitemap destination/site key.
-     * @throws \Seiger\sSeo\Support\DirectoryCreationException On directory failure.
-     * @throws \Seiger\sSeo\Support\SitemapWriteException On publication failure or output-budget overflow.
      */
     public function generateSitemap(int $id = 0)
     {
-        if (config('seiger.settings.sSeo.generate_sitemap', 0) == 1) {
-            if (evo()->getConfig('check_sMultisite', false)) {
-                if ($id > 0) {
-                    $parents = evo()->getParentIds($id);
-                    $root = (int)array_pop($parents);
-                    (new sSeoController())->generateMultisiteSitemap($root);
-                }
-            } else {
-                (new sSeoController())->generateSitemap();
+        if (config('seiger.settings.sSeo.generate_sitemap', 0) != 1) {
+            return;
+        }
+
+        $root = null;
+        if (evo()->getConfig('check_sMultisite', false)) {
+            if ($id <= 0) {
+                return;
             }
+            $parents = evo()->getParentIds($id);
+            $root = (int)array_pop($parents);
+        }
+
+        if ((new SitemapQueue())->enqueue($root)) {
+            return;
+        }
+
+        $controller = new sSeoController();
+        if ($root === null) {
+            $controller->generateSitemap();
+        } else {
+            $controller->generateMultisiteSitemap($root);
         }
     }
 

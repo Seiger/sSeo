@@ -13,6 +13,7 @@ final class Context
     public static mixed $splitLimits = [];
     public static array $origins = ['https://example.test'];
     public static array $diagnostics = [];
+    public static string $linkRule = 'root';
 }
 
 /** Real Eloquent model with only the publication scope needed by optional producer queries. @since 1.4.0 */
@@ -28,11 +29,21 @@ final class Documents extends Resource { protected $table = 'site_content'; }
 final class Products extends Resource
 {
     protected $table = 's_products';
-    /** Keep multisite whereHas as real SQL against an owned in-memory fixture. @since 1.4.0 */
-    public function categories() { return $this->hasMany(Categories::class, 'product', 'id'); }
+    /** Match sCommerce's primary scope on the category pivot. @since 1.4.0 */
+    public function categories()
+    {
+        return $this->belongsToMany(Categories::class, 'product_categories', 'product', 'category')
+            ->withPivot('scope')->where('deleted', 0);
+    }
+
+    /** Reveal which category the generator selected without issuing a lookup from this accessor. @since 1.4.0 */
+    public function getLinkAttribute($key = ''): string
+    {
+        return is_int($key) ? '/category-' . $key . $this->attributes['link'] : (string)$key;
+    }
 }
-/** Provide inert product/category membership rows for whereHas. @since 1.4.0 */
-final class Categories extends Resource { protected $table = 'product_categories'; }
+/** A category has a document ID and may be deleted. @since 1.4.0 */
+final class Categories extends Resource { protected $table = 'site_content'; }
 /** Read real article rows with the owning parent's membership predicate. @since 1.4.0 */
 final class Articles extends Resource { protected $table = 's_articles'; }
 /** Supply a fixed site without reading a registry or invoking the application. @since 1.4.0 */
@@ -63,6 +74,9 @@ function evo(): Core { return Context::$core; }
 function config(string $key, mixed $default = null): mixed
 {
     return match ($key) {
+        'seiger.settings.sCommerce.product.link_rule' => Context::$linkRule,
+        'seiger.settings.sCommerce.basic.catalog_root' => 76,
+        'seiger.settings.sCommerce.basic.catalog_rootalpha' => 77,
         'seiger.settings.sSeo.sitemap_write_limits' => Context::$limits,
         'seiger.settings.sSeo.sitemap_split_limits' => Context::$splitLimits,
         'seiger.settings.sSeo.redirect_trusted_origins' => Context::$origins,

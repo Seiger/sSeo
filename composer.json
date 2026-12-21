@@ -23,6 +23,9 @@
     "evolution-cms/evolution": "^3.5",
     "nesbot/carbon": "^3.14"
   },
+  "suggest": {
+    "seiger/stask": "Background sitemap generation with sTask 2.2+ and an active stask:worker runner"
+  },
   "require-dev": {
     "phpunit/phpunit": "^11.5"
   },

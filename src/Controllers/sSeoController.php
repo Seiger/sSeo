@@ -1,6 +1,8 @@
 <?php namespace Seiger\sSeo\Controllers;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use EvolutionCMS\Models\EventLog;
 use EvolutionCMS\Models\SiteContent;
 use EvolutionCMS\Models\SystemSetting;
@@ -1018,8 +1020,7 @@ class sSeoController
      * site content, sCommerce products, and sArticles publications). The method renders an XML structure
      * and saves the contents to the "sitemap.xml" file in the MODX base path.
      *
-     * - It considers settings from `seiger.settings.sSeo.generate_sitemap` to decide whether to generate
-     *   the sitemap.
+     * - Runs immediately. The automatic save handler checks the setting and schedules work.
      * - It gathers the URLs from site content, sCommerce products, and sArticles publications, including
      *   their metadata like `lastmod`, `changefreq`, and `priority`.
      * - The sitemap file is saved as "sitemap.xml" in the base path of the MODX site.
@@ -1095,24 +1096,21 @@ class sSeoController
                     })
                     ->active()
                     ->select('s_products.*', 's_seo.lang as lang', 's_seo.last_modified', 's_seo.changefreq', 's_seo.priority')
-                    ->orderBy('s_products.id')->orderBy('s_seo.seoid')->lazy(250);
+                    ->orderBy('s_products.id')->orderBy('s_seo.seoid');
 
-                if (!empty($products)) {
-                    foreach ($products as $product) {
-                        $productLang = (string)($product->lang ?? '');
-                        if ($isLang && $productLang !== '' && $productLang !== 'base' && ($productLang != sLang::langDefault() || evo()->getConfig('s_lang_default_show', 0) == 1)) {
-                            $siteUrl = $baseUrl . '/' . trim($productLang);
-                        } else {
-                            $siteUrl = $baseUrl;
-                        }
-
-                        $productLink = (string)($product->link ?? '');
-                        $loc = $this->sitemapLoc($siteUrl, $productLink);
-                        $lastmod = $this->sitemapLastmod($product, 'updated_at');
-                        $changefreq = $product->changefreq ?? 'always';
-                        $priority = $product->priority ?? '0.5';
-                        $this->addSitemapRow($document, compact('loc', 'lastmod', 'changefreq', 'priority'));
+                foreach ($this->sitemapProductLinks($products) as [$product, $productLink]) {
+                    $productLang = (string)($product->lang ?? '');
+                    if ($isLang && $productLang !== '' && $productLang !== 'base' && ($productLang != sLang::langDefault() || evo()->getConfig('s_lang_default_show', 0) == 1)) {
+                        $siteUrl = $baseUrl . '/' . trim($productLang);
+                    } else {
+                        $siteUrl = $baseUrl;
                     }
+
+                    $loc = $this->sitemapLoc($siteUrl, $productLink);
+                    $lastmod = $this->sitemapLastmod($product, 'updated_at');
+                    $changefreq = $product->changefreq ?? 'always';
+                    $priority = $product->priority ?? '0.5';
+                    $this->addSitemapRow($document, compact('loc', 'lastmod', 'changefreq', 'priority'));
                 }
             }
 
@@ -1162,8 +1160,7 @@ class sSeoController
      * site content, sCommerce products, and sArticles publications). It renders an XML structure and saves the contents
      * to the "sitemap.xml" file in the storage path of the specific site.
      *
-     * - It considers settings from `seiger.settings.sSeo.generate_sitemap` to decide whether to generate
-     *   the sitemap.
+     * - Runs immediately. The automatic save handler checks the setting and schedules work.
      * - It gathers the URLs from site content, sCommerce products, and sArticles publications, including
      *   their metadata like `lastmod`, `changefreq`, and `priority`.
      * - The sitemap file is saved as "sitemap.xml" in the storage path specific to the domain in a multisite setup.
@@ -1264,28 +1261,24 @@ class sSeoController
                         $join->where('s_seo.resource_type', '=', 'product');
                     })->where(function($q) {
                         $q->whereNot('exclude_from_sitemap', true)->orWhereNull('exclude_from_sitemap');
-                    //})->where(function($q) use($domain) {
-                    //    $q->where('domain_key', $domain->key)->orWhereNull('domain_key');
                     })->whereHas('categories', function ($q) use ($domainIds) {
                         $q->whereIn('category', $domainIds);
                     })->active()
                     ->select('s_products.*', 's_seo.lang as lang', 's_seo.last_modified', 's_seo.changefreq', 's_seo.priority')
-                    ->orderBy('s_products.id')->orderBy('s_seo.seoid')->lazy(250);
+                    ->orderBy('s_products.id')->orderBy('s_seo.seoid');
 
-                if (!empty($products)) {
-                    foreach ($products as $product) {
-                        if ($isLang && $product->lang != 'base' && ($product->lang != sLang::langDefault() || evo()->getConfig('s_lang_default_show', 0) == 1)) {
-                            $siteUrl = trim($baseUrl . '/' . trim($product->lang ?? ''), '/');
-                        } else {
-                            $siteUrl = $baseUrl;
-                        }
-
-                        $loc = $this->sitemapLoc($siteUrl, (string)$product->link);
-                        $lastmod = $this->sitemapLastmod($product, 'updated_at');
-                        $changefreq = $product->changefreq ?? 'always';
-                        $priority = $product->priority ?? '0.5';
-                        $this->addSitemapRow($document, compact('loc', 'lastmod', 'changefreq', 'priority'));
+                foreach ($this->sitemapProductLinks($products, (string)$domain->key) as [$product, $productLink]) {
+                    if ($isLang && $product->lang != 'base' && ($product->lang != sLang::langDefault() || evo()->getConfig('s_lang_default_show', 0) == 1)) {
+                        $siteUrl = trim($baseUrl . '/' . trim($product->lang ?? ''), '/');
+                    } else {
+                        $siteUrl = $baseUrl;
                     }
+
+                    $loc = $this->sitemapLoc($siteUrl, $productLink);
+                    $lastmod = $this->sitemapLastmod($product, 'updated_at');
+                    $changefreq = $product->changefreq ?? 'always';
+                    $priority = $product->priority ?? '0.5';
+                    $this->addSitemapRow($document, compact('loc', 'lastmod', 'changefreq', 'priority'));
                 }
             }
 
@@ -1324,6 +1317,44 @@ class sSeoController
             error_log('sSeo sitemap publication failed: ' . ($exception->getPrevious() ?? $exception)->getMessage());
             throw $exception;
         } finally { $document->close(); }
+    }
+
+    /**
+     * Resolve primary category IDs once per SQL page, keeping product URL rules in sCommerce.
+     *
+     * Constrain the existing relation so deleted categories stay excluded. The domain owning
+     * the output selects the primary scope even when a CLI runner has a different site key.
+     * Other link rules and integrations without the category shortcut use the native link once.
+     *
+     * @param Builder $query Ordered product and SEO rows, including repeated product languages.
+     * @param string|null $siteKey Registered multisite key, or null for a single site.
+     * @return \Generator<int, array{object, string}>
+     * @since 1.4.0
+     */
+    private function sitemapProductLinks($query, ?string $siteKey = null): \Generator
+    {
+        $byCategory = config('seiger.settings.sCommerce.product.link_rule', 'root') === 'category'
+            && $query instanceof Builder && method_exists($query->getModel(), 'categories')
+            && method_exists($query->getModel(), 'getLinkAttribute');
+        if ($byCategory) {
+            $scope = $siteKey === null ? 'primary' : 'primary_' . $siteKey;
+            $query->with(['categories' => static function (BelongsToMany $relation) use ($scope): void {
+                $relation->wherePivot('scope', $scope)->select($relation->getRelated()->getQualifiedKeyName());
+            }]);
+            $root = (int)config('seiger.settings.sCommerce.basic.catalog_root', evo()->getConfig('site_start', 1));
+            if ($siteKey !== null) {
+                $root = (int)config('seiger.settings.sCommerce.basic.catalog_root' . $siteKey, $root);
+            }
+        }
+
+        foreach ($query->lazy(250) as $product) {
+            if ($byCategory) {
+                $category = (int)($product->getRelation('categories')->first()?->getKey() ?? $root);
+                yield [$product, (string)$product->getLinkAttribute($category)];
+            } else {
+                yield [$product, (string)$product->link];
+            }
+        }
     }
 
     /**
