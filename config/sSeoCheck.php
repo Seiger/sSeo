@@ -1,1 +1,1 @@
-<?php return ['check_sSeo' => true, 'sSeoVer' => 'dev-main'];
+<?php return ['check_sSeo' => true, 'sSeoVer' => '1.x-dev'];

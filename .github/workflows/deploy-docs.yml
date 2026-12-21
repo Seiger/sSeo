@@ -2,7 +2,7 @@ name: Deploy Docusaurus (docs/) to GitHub Pages
 
 on:
   push:
-    branches: ["main"]
+    branches: ["1.x"]
   workflow_dispatch:
 
 permissions:
