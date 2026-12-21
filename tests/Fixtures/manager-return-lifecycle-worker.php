@@ -1,0 +1,124 @@
+<?php
+
+use EvolutionCMS\Core;
+use EvolutionCMS\Middleware\SessionProxy;
+use EvolutionCMS\Middleware\VerifyCsrfToken;
+use Illuminate\Config\Repository;
+use Illuminate\Container\Container;
+use Illuminate\Database\Capsule\Manager;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Http\Request;
+use Illuminate\Session\ArraySessionHandler;
+use Illuminate\Session\Middleware\StartSession;
+use Illuminate\Session\SessionManager;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Facade;
+use Seiger\sSeo\Controllers\sSeoController;
+use Seiger\sSeo\Facades\sSeo;
+use Seiger\sSeo\Tests\Fixtures\ResourceSeo\Context;
+use Seiger\sSeo\Tests\Fixtures\TemplateTransport\Context as Settings;
+
+/** Resolve this child's session/config services without constructing the CMS. @since 1.4.0 */
+function app(?string $name = null): mixed
+{
+    return $name === null ? Container::getInstance() : Container::getInstance()->make($name);
+}
+
+/** Provide only the child's explicit session configuration. @since 1.4.0 */
+function config(string $name, mixed $default = null): mixed { return app('config')->get($name, $default); }
+
+require dirname(__DIR__) . '/bootstrap.php';
+require __DIR__ . '/ResourceSeoContext.php';
+require __DIR__ . '/TemplateTransport.php';
+require dirname((new ReflectionClass(Core::class))->getFileName(), 2) . '/functions/session_proxy.php';
+define('EVO_MANAGER_URL', 'https://configuration.test/shop/Backend/');
+define('IN_MANAGER_MODE', true);
+
+$container = new Container();
+Container::setInstance($container);
+Facade::setFacadeApplication($container);
+$container->instance('config', new Repository(['session' => [
+    'driver' => 'recording', 'cookie' => 'sseo_return_fixture', 'lifetime' => 120,
+    'lottery' => [0, 100], 'path' => '/shop/', 'domain' => null, 'secure' => true,
+    'http_only' => true, 'same_site' => 'lax', 'expire_on_close' => false,
+]]));
+$handler = new class(120) extends ArraySessionHandler {
+    public int $saves = 0;
+    public string $payload = '';
+
+    /** Record the real middleware save while keeping persistence in memory. @since 1.4.0 */
+    public function write($sessionId, $data): bool
+    {
+        $this->saves++;
+        $this->payload = $data;
+        $GLOBALS['returnEvents'][] = 'save';
+        return parent::write($sessionId, $data);
+    }
+};
+$manager = new SessionManager($container);
+$manager->extend('recording', static fn () => $handler);
+$store = $manager->driver();
+$container->instance('session', $store);
+$store->put('mgrValidated', true);
+$store->put('_token', 'fixture-current-token');
+$store->put('_previous.url', 'https://example.test/shop/Backend/index.php?a=27&id=42');
+$_SESSION = [];
+$_COOKIE = [];
+$GLOBALS['returnEvents'] = [];
+
+$database = new Manager($container);
+$database->addConnection(['driver' => 'sqlite', 'database' => ':memory:']);
+Model::setConnectionResolver($database->getDatabaseManager());
+DB::swap($database->getDatabaseManager());
+DB::statement('CREATE TABLE site_content (id INTEGER PRIMARY KEY, privatemgr INTEGER, deleted INTEGER)');
+DB::table('site_content')->insert(['id' => 42, 'privatemgr' => 0, 'deleted' => 0]);
+Context::$core = new class extends Core {
+    /** Avoid every Core constructor/provider/database side effect. @since 1.4.0 */
+    public function __construct() {}
+    /** Supply only the resource identity needed by the existing authorization policy. @since 1.4.0 */
+    public function getLoginUserID($context = '') { return 42; }
+    /** Admit only the fixture manager context. @since 1.4.0 */
+    public function isLoggedIn(string $context = ''): bool { return $context === 'mgr'; }
+    /** Keep permission transport controlled while actual resource queries still execute. @since 1.4.0 */
+    public function hasPermission($permission, $context = '') { return (int)in_array($permission, ['access_permissions', 'edit_document', 'save_document'], true); }
+    /** Avoid installed-site configuration reads. @since 1.4.0 */
+    public function getConfig($name = '', $default = null) { return $default; }
+};
+Settings::$settings = ['seiger.settings.sSeo.redirect_trusted_origins' => ['https://example.test']];
+sSeo::swap(new class {
+    /** Mark the admitted save in native session state; actual SQL writes have separate coverage. @since 1.4.0 */
+    public function updateSeoFields($data): void
+    {
+        $GLOBALS['returnEvents'][] = 'controller';
+        $_SESSION['module.saved'] = $data['resource_id'];
+        app('session')->flash('notice', 'saved');
+    }
+});
+$referer = ($argv[1] ?? '') === 'external' ? 'https://other.test/shop/Backend/index.php' : null;
+$request = Request::create('https://example.test/shop/sseo/modulesave', 'POST', [
+    '_token' => 'fixture-current-token', 'sseo' => ['resource_id' => 42],
+]);
+if ($referer !== null) { $request->headers->set('referer', $referer); }
+$container->instance('request', $request);
+Context::$request = $request;
+$response = (new StartSession($manager))->handle($request, static function ($request) {
+    return (new SessionProxy())->handle($request, static function ($request) {
+        return (new VerifyCsrfToken())->handle($request, static function () {
+            $response = (new sSeoController())->updateModuleFields();
+            $GLOBALS['returnEvents'][] = 'after-controller';
+            return $response;
+        });
+    });
+});
+$GLOBALS['returnEvents'][] = 'after-middleware';
+// Registered after the actual proxy's shutdown callback, to detect a second save.
+register_shutdown_function(static function () use ($handler, $response): void {
+    $cookies = $response->headers->getCookies();
+    $payload = unserialize($handler->payload, ['allowed_classes' => false]);
+    echo json_encode(['events' => $GLOBALS['returnEvents'], 'saves' => $handler->saves,
+        'status' => $response->getStatusCode(), 'location' => $response->headers->get('Location'),
+        'cookies' => count($cookies), 'cookie_path' => $cookies[0]->getPath() ?? null,
+        'saved' => $payload['module.saved'] ?? null, 'notice' => $payload['notice'] ?? null,
+        'flash_new' => $payload['_flash']['new'] ?? [], 'flash_old' => $payload['_flash']['old'] ?? [],
+        'native_session_status' => session_status()], JSON_THROW_ON_ERROR);
+});
