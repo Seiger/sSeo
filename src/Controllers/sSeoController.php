@@ -327,8 +327,7 @@ class sSeoController
      * the editor's exact keys and string values. Persistent updates commit as one
      * batch; in-memory configuration and cache effects follow only after commit.
      *
-     * @return \Illuminate\Http\RedirectResponse The response after updating the templates,
-     *         including a redirect with a success message.
+     * @return RedirectResponse 303 to the templates GET route with its success flash.
      * @throws AccessDeniedHttpException Without global template access.
      * @throws UnprocessableEntityHttpException For any invalid submitted field.
      */
@@ -357,7 +356,7 @@ class sSeoController
         }
 
         evo()->clearCache('full');
-        return redirect()->back()->with('success', __('sSeo::global.success_updated'));
+        return $this->editorRedirect('sSeo.templates')->with('success', __('sSeo::global.success_updated'));
     }
 
     /**
@@ -446,17 +445,18 @@ class sSeoController
      * may already have been saved; this is not a multisite file transaction.
      * Root writes retain their existing content validation and behavior.
      *
-     * @return \Illuminate\Http\RedirectResponse
+     * @return RedirectResponse 303 to robots GET with the existing success/error flash.
      */
     public function updateRobots()
     {
+        $response = $this->editorRedirect('sSeo.robots');
         if (evo()->getConfig('check_sMultisite', false)) {
             $sites = sMultisite::all();
             if ($sites->isEmpty()) {
                 $robots = request()->input('robots', '');
 
                 if (empty($robots)) {
-                    return redirect()->back()->with('error', trans('sSeo::global.robots_text_empty'));
+                    return $response->with('error', trans('sSeo::global.robots_text_empty'));
                 }
 
                 file_put_contents(EVO_BASE_PATH . 'robots.txt', $robots);
@@ -465,7 +465,7 @@ class sSeoController
                     try {
                         $this->ensureDirectory(EVO_STORAGE_PATH . $site->key);
                     } catch (DirectoryCreationException) {
-                        return redirect()->back()->with('error', trans('sSeo::global.directory_creation_failed'));
+                        return $response->with('error', trans('sSeo::global.directory_creation_failed'));
                     }
 
                     $robots = request()->input($site->key . '_robots', '');
@@ -476,13 +476,13 @@ class sSeoController
             $robots = request()->input('robots', '');
 
             if (empty($robots)) {
-                return redirect()->back()->with('error', trans('sSeo::global.robots_text_empty'));
+                return $response->with('error', trans('sSeo::global.robots_text_empty'));
             }
 
             file_put_contents(EVO_BASE_PATH . 'robots.txt', $robots);
         }
 
-        return redirect()->back()->with('success', trans('sSeo::global.success_updated'));
+        return $response->with('success', trans('sSeo::global.success_updated'));
     }
 
     /**
@@ -545,18 +545,19 @@ class sSeoController
      * Directory creation uses the shared policy and returns an error before a
      * failed site's write; previously saved site files are not rolled back.
      *
-     * @return \Illuminate\Http\RedirectResponse
+     * @return RedirectResponse 303 to llms GET with the existing success/error flash.
      * @since 1.4.0
      */
     public function updateLlms()
     {
+        $response = $this->editorRedirect('sSeo.llms');
         if (evo()->getConfig('check_sMultisite', false)) {
             $sites = sMultisite::all();
             if ($sites->isEmpty()) {
                 $llms = request()->input('llms', '');
 
                 if (empty($llms)) {
-                    return redirect()->back()->with('error', trans('sSeo::global.llms_text_empty'));
+                    return $response->with('error', trans('sSeo::global.llms_text_empty'));
                 }
 
                 file_put_contents(EVO_BASE_PATH . 'llms.txt', $llms);
@@ -565,7 +566,7 @@ class sSeoController
                     try {
                         $this->ensureDirectory(EVO_STORAGE_PATH . $site->key);
                     } catch (DirectoryCreationException) {
-                        return redirect()->back()->with('error', trans('sSeo::global.directory_creation_failed'));
+                        return $response->with('error', trans('sSeo::global.directory_creation_failed'));
                     }
 
                     $llms = request()->input($site->key . '_llms', '');
@@ -576,13 +577,13 @@ class sSeoController
             $llms = request()->input('llms', '');
 
             if (empty($llms)) {
-                return redirect()->back()->with('error', trans('sSeo::global.llms_text_empty'));
+                return $response->with('error', trans('sSeo::global.llms_text_empty'));
             }
 
             file_put_contents(EVO_BASE_PATH . 'llms.txt', $llms);
         }
 
-        return redirect()->back()->with('success', trans('sSeo::global.success_updated'));
+        return $response->with('success', trans('sSeo::global.success_updated'));
     }
 
     /**
@@ -671,7 +672,7 @@ class sSeoController
      * Authorized submissions retain the existing field mapping and config writer.
      * Denial precedes filesystem access and full-cache invalidation.
      *
-     * @return \Illuminate\Http\RedirectResponse Existing writer success/error navigation.
+     * @return RedirectResponse 303 to configure GET with the writer's success/error flash.
      * @throws AccessDeniedHttpException Without manager settings access.
      */
     public function updateConfigure()
@@ -691,7 +692,7 @@ class sSeoController
             'product_attribute_aliases' => array_values(array_filter(array_map('trim', explode(',', (string)request()->get('product_attribute_aliases', ''))))),
         ];
 
-        return $this->saveSettings($updates);
+        return $this->saveSettings($updates, 'sSeo.configure');
     }
 
     /**
@@ -700,7 +701,7 @@ class sSeoController
      * Approved requests retain strict GTM/GA4 validation and the existing per-site
      * mapping; this capability does not introduce site-specific authorization.
      *
-     * @return \Illuminate\Http\RedirectResponse Existing writer or validation-error navigation.
+     * @return RedirectResponse 303 to analytics GET, preserving validation input and flashes.
      * @throws AccessDeniedHttpException Without manager settings access.
      */
     public function updateAnalytics()
@@ -759,12 +760,12 @@ class sSeoController
 
         $invalidTokens = array_values(array_unique(array_filter(array_map('trim', $invalidTokens))));
         if (!empty($invalidTokens)) {
-            return redirect()->back()
+            return $this->editorRedirect('sSeo.analytics')
                 ->withInput()
                 ->with('error', __('sSeo::global.analytics_invalid_ids', ['ids' => implode(', ', $invalidTokens)]));
         }
 
-        return $this->saveSettings($updates);
+        return $this->saveSettings($updates, 'sSeo.analytics');
     }
 
     /**
@@ -775,10 +776,12 @@ class sSeoController
      * a successful replacement; filesystem/read failures return a fixed error.
      *
      * @param array<string, mixed> $updates Authorized, mapped editor fields only.
-     * @return \Illuminate\Http\RedirectResponse Success or explicit save failure.
+     * @param string $returnRoute Server-selected configure/analytics GET name.
+     * @return RedirectResponse Fixed editor GET destination on success or explicit save failure.
      */
-    protected function saveSettings(array $updates)
+    protected function saveSettings(array $updates, string $returnRoute = 'sSeo.configure')
     {
+        $response = $this->editorRedirect($returnRoute);
         $path = EVO_CORE_PATH . self::SETTINGS_FILE;
 
         try {
@@ -787,11 +790,37 @@ class sSeoController
             }, evo()->getConfig('new_folder_permissions', '0755'));
         } catch (SettingsWriteException $exception) {
             error_log('sSeo settings save failed: ' . ($exception->getPrevious() ?? $exception)->getMessage());
-            return redirect()->back()->with('error', __('sSeo::global.settings_save_failed'));
+            return $response->with('error', __('sSeo::global.settings_save_failed'));
         }
 
         evo()->clearCache('full');
-        return redirect()->back()->with('success', __('sSeo::global.success_updated'));
+        return $response->with('success', __('sSeo::global.success_updated'));
+    }
+
+    /**
+     * Return a global editor to its named GET route without request-controlled navigation.
+     *
+     * Keep only the path of a generated route, preserving its mount/index.php
+     * prefix while discarding authority and query. Redirector::away() preserves
+     * this path and attaches the request/session for with() and withInput(),
+     * without qualifying it against a request-derived URL root again.
+     *
+     * @param string $name One of the five server-owned global editor GET names.
+     * @return RedirectResponse Session-aware, origin-relative 303 with no-store.
+     * @throws InvalidArgumentException For an unsupported name or unsafe route URL.
+     * @since 1.4.0
+     */
+    protected function editorRedirect(string $name)
+    {
+        if (!in_array($name, ['sSeo.templates', 'sSeo.configure', 'sSeo.analytics', 'sSeo.robots', 'sSeo.llms'], true)) {
+            throw new InvalidArgumentException('A supported global SEO editor route is required.');
+        }
+        $target = parse_url(route($name, [], true), PHP_URL_PATH);
+        if (!is_string($target) || !str_starts_with($target, '/') || str_starts_with($target, '//')
+            || RedirectTarget::normalize($target) !== $target) {
+            throw new InvalidArgumentException('An origin-relative global SEO editor route is required.');
+        }
+        return redirect()->away($target, 303, ['Cache-Control' => 'no-store']);
     }
 
     /**

@@ -11,10 +11,11 @@ namespace Seiger\sSeo\Tests\Fixtures\TemplateTransport {
         public static array $settings = [];
         public static array $flash = [];
         public static array $diagnostics = [];
+        public static ?\Illuminate\Routing\Redirector $redirector = null;
     }
 
     /**
-     * Replace back-navigation/session transport while real controller SQL runs.
+     * Replace final response transport while real controller SQL runs.
      *
      * @since 1.4.0
      */
@@ -27,6 +28,12 @@ namespace Seiger\sSeo\Tests\Fixtures\TemplateTransport {
          * @since 1.4.0
          */
         public function back(): self { return $this; }
+
+        /** Keep an explicit server-owned path inert in legacy write fixtures. @since 1.4.0 */
+        public function away(string $path, int $status = 302, array $headers = []): self { return $this; }
+
+        /** Leave validation input handling to the real Store in navigation-specific tests. @since 1.4.0 */
+        public function withInput(): self { return $this; }
 
         /**
          * Record the controller's success message without a session backend.
@@ -73,7 +80,26 @@ namespace Seiger\sSeo\Controllers {
      * @return Redirect Inert transport adapter.
      * @since 1.4.0
      */
-    function redirect(): Redirect { return new Redirect(); }
+    function redirect(): Redirect|\Illuminate\Routing\Redirector { return Context::$redirector ?? new Redirect(); }
+
+    /**
+     * Resolve real relative routes in navigation tests, or an inert path in write fixtures.
+     *
+     * @param string $name Named production route.
+     * @param array $parameters Explicit route arguments, never request query data.
+     * @param bool $absolute Whether the real generator should include authority.
+     * @return string Generated route or the write fixture's fixed path.
+     * @since 1.4.0
+     */
+    function route(string $name, array $parameters = [], bool $absolute = true): string
+    {
+        return Context::$redirector !== null
+            ? Context::$redirector->getUrlGenerator()->route($name, $parameters, $absolute)
+            : '/sseo/' . substr($name, strlen('sSeo.'));
+    }
+
+    /** Preserve fixed file-editor message keys without a CMS translator. @since 1.4.0 */
+    function trans(string $key): string { return $key; }
 
     /**
      * Record settings transaction diagnostics without writing to a shared server log.

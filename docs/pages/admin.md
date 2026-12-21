@@ -18,6 +18,22 @@ AJAX displays the Core's rejection message as escaped text. Reload the manager p
 
 These guarantees were tested offline against the pinned Core profiles, without a production session or HTTP server. Strict PHP 8.5/8.6 checks on Core **3.5.12** additionally require the null-action correction documented in [the test profile](https://github.com/Seiger/sSeo/blob/main/tests/ci/README.md); the tested 3.5 profile includes this one-line backport, while 3.6 does not need it. sSeo does not patch an installed Core automatically. Older Core patches, particularly versions before the stricter checks introduced in **3.5.8**, can have different behavior; use an updated Core rather than disabling CSRF validation. See the [official 3.5.8 migration guidance](https://evo.im/blog/releases/evolution-cms-3-5-8-manager-security-better-diagnostics-and-runtime-coverage.html).
 
+### Global editor return routes
+
+Handled success and error responses from global editors return **303 See Other** to their own named GET route:
+
+| Save operation | Return GET route |
+| --- | --- |
+| Templates | `sSeo.templates` |
+| Configuration | `sSeo.configure` |
+| Analytics | `sSeo.analytics` |
+| robots.txt | `sSeo.robots` |
+| llms.txt | `sSeo.llms` |
+
+Referer, session previous URL, submitted return targets and request query parameters do not select the destination. The server generates the named route and retains only its path, preserving the installation directory and any explicit `index.php` prefix. Host/scheme and query are omitted from Location; no origin registration is needed for this fixed navigation. Only the five global editor GET names are accepted by this response helper.
+
+Existing success/error messages remain session flashes. Invalid Analytics IDs also retain `withInput()` data, including the framework's existing body/query input behavior; that data never chooses the redirect destination. Template validation still returns HTTP 422, and access/CSRF refusals keep their own responses. These 303 responses use `Cache-Control: no-store` and unwind the ordinary session middleware, which persists flashes and attaches the cookie. Filesystem/config write and rollback behavior is unchanged. No migration, new setting, translation or asset publication is required.
+
 ## Dashboard
 - Last **sitemap generation** info (from Event Log)
 - Quick links to other tabs
@@ -154,7 +170,7 @@ Absolute candidates must also match the current effective origin verified agains
 
 Raw/encoded controls, credentials, protocol-relative references, path traversal and encoded/double-encoded path separators are refused. Accepted query/fragment bytes and entity-looking text are preserved without HTML decoding. The Core manager directory must be valid and bounded; malformed/missing directory configuration stops the operation before its SEO write. An invalid candidate with valid configuration still permits the authorized save and selects the fallback.
 
-The controller returns an `Illuminate\Http\RedirectResponse` with `Cache-Control: no-store`. Core SessionProxy and StartSession can then synchronize/save the session and add its cookie before Core sends the response. No manual header/exit or frontend early-redirect helper is used on this routed POST. This change covers resource `modulesave`; other global editor `redirect()->back()` paths retain their existing behavior. No migration, new setting or asset publication is needed. The middleware/session behavior was checked offline on the pinned 3.5/3.6 profiles; production cookies, reverse proxies and optional-package integration still need deployment verification.
+The controller returns an `Illuminate\Http\RedirectResponse` with `Cache-Control: no-store`. Core SessionProxy and StartSession can then synchronize/save the session and add its cookie before Core sends the response. No manual header/exit or frontend early-redirect helper is used on this routed POST. Resource `modulesave` uses this manager-directory policy; global editors use their named GET destinations described above. No migration, new setting or asset publication is needed. The middleware/session behavior was checked offline on the pinned 3.5/3.6 profiles; production cookies, reverse proxies and optional-package integration still need deployment verification.
 
 ## Robots.txt and llms.txt
 

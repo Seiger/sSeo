@@ -13,6 +13,7 @@ use Illuminate\Support\Collection;
  */
 final class Context
 {
+    public static ?array $navigation = null;
     public static ?Core $core = null;
     public static ?Request $request = null;
     public static array $sites = [];
@@ -126,6 +127,13 @@ final class Redirect
      */
     public function back(): self { return $this; }
 
+    /** Keep named-editor navigation inside this filesystem-only fixture. @since 1.4.0 */
+    public function away(string $path, int $status = 302, array $headers = []): self
+    {
+        Context::$navigation = ['path' => $path, 'status' => $status, 'headers' => $headers];
+        return $this;
+    }
+
     /**
      * Record exactly the production success/error message channel.
      *
@@ -178,6 +186,12 @@ function __(string $key): string { return $key; }
  * @since 1.4.0
  */
 function redirect(): Redirect { return new Redirect(); }
+
+/** Resolve only fixed package route names without constructing an application router. @since 1.4.0 */
+function route(string $name, array $parameters = [], bool $absolute = true): string
+{
+    return '/sseo/' . substr($name, strlen('sSeo.'));
+}
 
 /**
  * Keep native failure diagnostics visible to assertions instead of a shared server log.

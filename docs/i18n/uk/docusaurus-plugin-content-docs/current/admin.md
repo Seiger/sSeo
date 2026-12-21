@@ -18,6 +18,22 @@ AJAX показує повідомлення відмови ядра як екр
 
 Ці гарантії перевірено ізольовано на зафіксованих профілях ядра, без production-сесії чи HTTP-сервера. Для строгих перевірок PHP 8.5/8.6 на Core **3.5.12** також потрібна null-action корекція з [опису тестового профілю](https://github.com/Seiger/sSeo/blob/main/tests/ci/README.md): перевірений профіль 3.5 містить цей однорядковий backport, а 3.6 його не потребує. sSeo автоматично не патчить установлене ядро. Старі patch-версії, особливо до посилення перевірок у **3.5.8**, можуть поводитися інакше; онови ядро замість вимкнення CSRF. Дивись [офіційні рекомендації для 3.5.8](https://evo.im/blog/releases/evolution-cms-3-5-8-manager-security-better-diagnostics-and-runtime-coverage.html).
 
+### Повернення глобальних редакторів
+
+Оброблені успішні та помилкові відповіді глобальних редакторів повертають **303 See Other** на власний іменований GET-маршрут:
+
+| Операція запису | GET-маршрут повернення |
+| --- | --- |
+| Шаблони | `sSeo.templates` |
+| Налаштування | `sSeo.configure` |
+| Аналітика | `sSeo.analytics` |
+| robots.txt | `sSeo.robots` |
+| llms.txt | `sSeo.llms` |
+
+Referer, session previous URL, передані адреси повернення та query-параметри запиту не вибирають destination. Сервер генерує іменований маршрут і залишає тільки його path, зберігаючи каталог інсталяції та явний prefix `index.php`. Host/scheme і query не потрапляють у Location; для цього фіксованого переходу реєстрація origin не потрібна. Helper приймає тільки п'ять GET-імен глобальних редакторів.
+
+Наявні success/error повідомлення залишаються session flash. Для некоректних Analytics ID також зберігаються дані `withInput()`, включно з чинною поведінкою framework для body/query; вони не вибирають адресу переходу. Невалідні шаблони й надалі повертають HTTP 422, а відмови доступу/CSRF зберігають власні відповіді. Ці 303 мають `Cache-Control: no-store` і повертаються через звичайне session middleware, яке зберігає flashes та додає cookie. Поведінка файлового/config запису й rollback не змінена. Міграції, нового setting, перекладу чи перепублікації assets немає.
+
 ## Панель керування
 - Інформація про останню **генерацію карти сайту** (з журналу подій)
 - Швидкі посилання на інші вкладки
@@ -154,7 +170,7 @@ SEO-редактори успадковують права редагуванн�
 
 Відхиляються сирі/кодовані керівні символи, облікові дані, protocol-relative посилання, path traversal та кодовані/подвійно кодовані path separators. Прийняті query/fragment bytes і текст на кшталт entity зберігаються без HTML-decoding. Manager-каталог Core має бути коректним і обмеженим: відсутня чи некоректна конфігурація каталогу зупиняє операцію до SEO-запису. Некоректний кандидат при коректній конфігурації не заважає дозволеному збереженню й вибирає fallback.
 
-Контролер повертає `Illuminate\Http\RedirectResponse` із `Cache-Control: no-store`. Далі Core SessionProxy і StartSession синхронізують/зберігають сесію та додають cookie до відправлення відповіді ядром. На цьому routed POST немає ручних header/exit або frontend early-redirect helper. Зміна охоплює resource `modulesave`; інші `redirect()->back()` глобальних редакторів зберігають чинну поведінку. Міграції, нового setting чи перепублікації assets немає. Middleware/session перевірено ізольовано на зафіксованих профілях 3.5/3.6; production cookies, reverse proxies й інтеграція optional-пакетів потребують deployment-перевірки.
+Контролер повертає `Illuminate\Http\RedirectResponse` із `Cache-Control: no-store`. Далі Core SessionProxy і StartSession синхронізують/зберігають сесію та додають cookie до відправлення відповіді ядром. На цьому routed POST немає ручних header/exit або frontend early-redirect helper. Resource `modulesave` використовує цю manager-directory policy; глобальні редактори повертаються на власні іменовані GET-маршрути, описані вище. Міграції, нового setting чи перепублікації assets немає. Middleware/session перевірено ізольовано на зафіксованих профілях 3.5/3.6; production cookies, reverse proxies й інтеграція optional-пакетів потребують deployment-перевірки.
 
 ## Robots.txt і llms.txt
 

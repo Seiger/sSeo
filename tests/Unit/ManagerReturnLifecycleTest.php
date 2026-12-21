@@ -25,17 +25,7 @@ class ManagerReturnLifecycleTest extends TestCase
     #[DataProvider('sources')]
     public function testRealMiddlewareReturn(string $source, string $expected): void
     {
-        $process = proc_open([PHP_BINARY, '-d', 'error_reporting=-1',
-            dirname(__DIR__) . '/Fixtures/manager-return-lifecycle-worker.php', $source],
-            [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
-        self::assertIsResource($process);
-        fclose($pipes[0]);
-        $output = stream_get_contents($pipes[1]);
-        $errors = stream_get_contents($pipes[2]);
-        fclose($pipes[1]); fclose($pipes[2]);
-        self::assertSame(0, proc_close($process), $errors . $output);
-        self::assertSame('', $errors);
-        $result = json_decode($output, true, flags: JSON_THROW_ON_ERROR);
+        $result = $this->runWorker($source);
         self::assertSame(303, $result['status']);
         self::assertSame($expected, $result['location']);
         self::assertSame(['controller', 'after-controller', 'save', 'after-middleware'], $result['events']);
@@ -58,5 +48,70 @@ class ManagerReturnLifecycleTest extends TestCase
     public static function sources(): array
     {
         return [['session', '/shop/Backend/index.php?a=27&id=42'], ['external', '/shop/Backend/']];
+    }
+
+    /**
+     * Global editor flashes and validation input survive the real middleware return.
+     *
+     * @param string $source Editor/helper or actual validation-error scenario.
+     * @param string $editor Expected named GET destination.
+     * @since 1.4.0
+     */
+    #[DataProvider('editorSources')]
+    public function testGlobalEditorFlashLifecycle(string $source, string $editor): void
+    {
+        $result = $this->runWorker($source);
+        self::assertSame(303, $result['status']);
+        self::assertSame('/shop/sseo/' . $editor, $result['location']);
+        self::assertSame($result['core_route_path'], $result['location']);
+        self::assertSame(['controller', 'after-controller', 'save', 'after-middleware'], $result['events']);
+        self::assertSame(1, $result['saves']);
+        self::assertSame(1, $result['cookies']);
+        self::assertSame('/shop/', $result['cookie_path']);
+        self::assertSame([], $result['flash_new']);
+        if ($source === 'analytics-invalid') {
+            self::assertSame('sSeo::global.analytics_invalid_ids', $result['error']);
+            self::assertSame('invalid-id', $result['old_input']['gtm_container_id']);
+            self::assertSame(['_old_input', 'error'], $result['flash_old']);
+        } else {
+            self::assertSame('editor saved', $result['success']);
+            self::assertSame(['success'], $result['flash_old']);
+        }
+        self::assertSame(PHP_SESSION_NONE, $result['native_session_status']);
+    }
+
+    /**
+     * Exercise each GET route and the actual analytics withInput failure branch.
+     *
+     * @return array<array{string, string}> Editor lifecycle cases.
+     * @since 1.4.0
+     */
+    public static function editorSources(): array
+    {
+        return [['editor-templates', 'templates'], ['editor-configure', 'configure'],
+            ['editor-analytics', 'analytics'], ['editor-robots', 'robots'], ['editor-llms', 'llms'],
+            ['analytics-invalid', 'analytics']];
+    }
+
+    /**
+     * Execute a memory-only child and fail on any unexpected diagnostics or output.
+     *
+     * @param string $source Controlled scenario name.
+     * @return array Recorded middleware events, flashes, cookies and Location.
+     * @since 1.4.0
+     */
+    private function runWorker(string $source): array
+    {
+        $process = proc_open([PHP_BINARY, '-d', 'error_reporting=-1',
+            dirname(__DIR__) . '/Fixtures/manager-return-lifecycle-worker.php', $source],
+            [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+        self::assertIsResource($process);
+        fclose($pipes[0]);
+        $output = stream_get_contents($pipes[1]);
+        $errors = stream_get_contents($pipes[2]);
+        fclose($pipes[1]); fclose($pipes[2]);
+        self::assertSame(0, proc_close($process), $errors . $output);
+        self::assertSame('', $errors);
+        return json_decode($output, true, flags: JSON_THROW_ON_ERROR);
     }
 }

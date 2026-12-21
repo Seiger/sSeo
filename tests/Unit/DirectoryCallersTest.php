@@ -223,6 +223,11 @@ class DirectoryCallersTest extends TestCase
             'sitemap' => $controller->generateMultisiteSitemap(42),
             'config' => (new ReflectionMethod($controller, 'saveSettings'))->invoke($controller, ['paginates_get' => 'page']),
         };
+        if ($scenario !== 'sitemap') {
+            self::assertSame('/sseo/' . ($scenario === 'config' ? 'configure' : $scenario), Context::$navigation['path']);
+            self::assertSame(303, Context::$navigation['status']);
+            self::assertSame(['Cache-Control' => 'no-store'], Context::$navigation['headers']);
+        }
     }
 
     /**
