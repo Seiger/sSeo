@@ -429,12 +429,14 @@ Route probe використовує поточну звичайну чи cached
 
 Prefix збігається за цілими сегментами. Запис у `redirect_skip_prefixes` має пріоритет і вимикає всі canonical redirects. Якщо браузер або proxy закешував старе 301, очисти відповідний запис і повторно відкрий початкове посилання. Сервер не відновлює регістр токена з уже зміненого URL.
 
-### Явне ввімкнення старого CMS lowercasing
+### Виправлення регістру псевдонімів ресурсів
 
-Новий `force_lowercase` за замовчуванням **false**. Mixed-case aliases на зразок `/ExampleBrand.html` зберігають регістр; канонічний URI більше не перенаправляється лише заради lowercase. Для навмисного повернення попередньої policy в простір CMS documents задай native PHP boolean `true`:
+За замовчуванням `force_lowercase` вимкнено. Щоб виправляти адреси на зразок `/Catalog/`, коли опублікований ресурс має псевдонім `catalog`, задай логічне значення `true` у файлі `core/custom/config/seiger/settings/sSeo.php`.
 
 ```php
 "force_lowercase" => true,
 ```
 
-Лише native `true` вмикає опцію; integers, strings та інші значення її не вмикають. Відповідні custom routes та explicit preserve-prefixes залишаються незмінними й при ввімкненій опції. Opt-in виконує попереднє перетворення path без перевірки CMS alias identity, існування цілі чи database collation; використовуй його лише за вже встановленої lowercase policy aliases сайту. Вона не переводить canonical metadata у lowercase; CMS URL processor зберігає власні alias rules. Це server configuration поза manager configure POST fields; наявний writer зберігає ключ. Міграція БД не потрібна.
+Починаючи з 1.4.1, sSeo звіряє повний шлях у кеші CMS і перевіряє, чи цільовий ресурс опублікований і загальнодоступний. Якщо `ExampleBrand` і `examplebrand` ведуть на різні ресурси, кожен зберігає свою адресу. Якщо існує лише `ExampleBrand`, правило кінцевої похилої риски може перенаправити відвідувача з `/ExampleBrand` на `/ExampleBrand/`.
+
+sSeo зберігає регістр, якщо не вдається підтвердити ціль, кеш псевдонімів неповний чи вимкнений (`aliaslistingfolder` або `full_aliaslisting`) або шлях містить відсоткове кодування. Для обох варіантів адреси пріоритет мають власні маршрути й винятки за префіксами. Опція не змінює канонічні посилання в метаданих. Міграція бази даних не потрібна.

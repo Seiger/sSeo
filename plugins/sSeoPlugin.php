@@ -169,7 +169,7 @@ $sseoResourceFields = static function (string $prefix = 'seo.', string $tab = 's
  * Canonicalize safe frontend navigations only within a registered trusted origin.
  *
  * Proxy trust belongs to HttpFoundation; missing/unknown origins skip this redirect.
- * Custom-route URI data stays opaque. CMS path lowercasing requires explicit opt-in.
+ * Preserve custom routes and only correct document case for a verified public alias.
  * The CMS owns session persistence, target guards and classic/worker termination.
  */
 Event::listen('evolution.OnLoadSettings', function($params) {
@@ -190,8 +190,9 @@ Event::listen('evolution.OnLoadSettings', function($params) {
             [(string)env('SAPI_BASE_PATH', 'api'), 'api'],
             (array)config('seiger.settings.sSeo.redirect_skip_prefixes', [])
         );
+        $method = strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET');
         if (RedirectGuard::shouldSkip(
-            (string)($_SERVER['REQUEST_METHOD'] ?? 'GET'),
+            $method,
             (string)($_SERVER['REQUEST_URI'] ?? ''),
             (string)EVO_BASE_URL,
             $skipPrefixes
@@ -216,22 +217,14 @@ Event::listen('evolution.OnLoadSettings', function($params) {
         if ($redirect) {
             $origins[] = [$origin['scheme'], $origin['authority']];
         }
-        $preserveUri = RedirectGuard::preserveUri(
-            strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET'),
-            $requestUri,
-            (string)EVO_BASE_URL,
-            $origins,
-            (array)config('seiger.settings.sSeo.redirect_preserve_prefixes', []),
-            app()->bound('router') ? app('router')->getRoutes() : null
-        );
+        $preservePrefixes = (array)config('seiger.settings.sSeo.redirect_preserve_prefixes', []);
+        $routes = app()->bound('router') ? app('router')->getRoutes() : null;
+        $base = (string)EVO_BASE_URL;
+        $preserveUri = RedirectGuard::preserveUri($method, $requestUri, $base, $origins, $preservePrefixes, $routes);
 
         if (!$preserveUri) {
             [$path, $query] = array_pad(explode('?', $requestUri, 2), 2, null);
             $path = RedirectGuard::collapseSlashes($path);
-            if (config('seiger.settings.sSeo.force_lowercase', false) === true && preg_match('/[A-Z]/', $path)) {
-                $path = Str::lower($path);
-            }
-
             if (evo()->getConfig('friendly_urls', false)) {
                 $suffix = (string)evo()->getConfig('friendly_url_suffix', '');
                 $langIndex = evo()->getConfig('check_sLang', false) ? '/' . evo()->getLocale() . '/' : '';
@@ -239,6 +232,15 @@ Event::listen('evolution.OnLoadSettings', function($params) {
                     $path .= $suffix;
                 }
                 $path = str_replace('index.php', '', $path);
+
+                // The final spelling (including the suffix) can belong to a different route.
+                if (config('seiger.settings.sSeo.force_lowercase', false) === true && preg_match('/[A-Z]/', $path)) {
+                    $candidate = RedirectGuard::lowercaseDocumentPath(evo(), $path, $base, $suffix);
+                    if ($candidate !== null && !RedirectGuard::shouldSkip($method, $candidate, $base, $skipPrefixes)
+                        && !RedirectGuard::preserveUri($method, $candidate, $base, $origins, $preservePrefixes, $routes)) {
+                        $path = $candidate;
+                    }
+                }
             }
 
             $requestUri = $path;

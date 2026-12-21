@@ -10,7 +10,7 @@
     "redirect_preserve_prefixes" => [],
     // Shared automatic redirect/canonical and absolute manager-return origins; explicit canonical targets remain independent.
     "redirect_trusted_origins" => [],
-    // Legacy CMS path policy only; matched custom routes always preserve their URI.
+    // Correct case only for verified public CMS aliases. Custom routes keep their URI.
     "force_lowercase" => false,
     "generate_sitemap" => 1,
     // Empty selects defined CMS base/storage directories; a nonempty list replaces them.

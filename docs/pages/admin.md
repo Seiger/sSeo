@@ -429,12 +429,14 @@ Route probing uses the current regular or cached route collection, respects meth
 
 Each prefix matches whole path segments. An entry in `redirect_skip_prefixes` takes precedence and skips all canonical redirects. If a browser or proxy cached an older 301, clear that entry and retry the original link. The server cannot recover a token's original case from an already-lowercased URL.
 
-### Optional legacy CMS lowercasing
+### Correcting the case of document aliases
 
-The new `force_lowercase` option defaults to **false**. Mixed-case aliases such as `/ExampleBrand.html` keep their case; a canonical URI no longer receives a lowercase-only redirect. To deliberately restore the legacy policy for paths handled as CMS documents, configure native PHP boolean `true`:
+`force_lowercase` defaults to **false**. To correct mistyped URLs such as `/Catalog/` when the published alias is `catalog`, set the PHP boolean `true` in `core/custom/config/seiger/settings/sSeo.php`.
 
 ```php
 "force_lowercase" => true,
 ```
 
-Only native `true` enables it; integers, strings and other values do not. Matching custom routes and explicit preserve-prefixes remain opaque even when enabled. The opt-in performs the previous path transform without checking CMS alias identity, target existence or database collation; enable it only when the site's alias policy is already lowercase. It does not lowercase canonical metadata; the CMS URL processor retains its own alias rules. This option is server configuration, outside the manager configure POST fields; existing saves preserve it. No database migration is required.
+Since 1.4.1, sSeo checks the full alias path in the CMS cache and verifies the destination is a published, public resource. If `ExampleBrand` and `examplebrand` identify different resources, each keeps its own URL. If only `ExampleBrand` exists, a missing trailing slash can still trigger a redirect to `/ExampleBrand/`.
+
+sSeo keeps the original case when the destination is uncertain, the alias cache is partial or disabled (`aliaslistingfolder` or `full_aliaslisting`), or the path contains percent escapes. Custom routes and excluded prefixes take precedence on both spellings. The option does not change canonical metadata. No database migration is required.

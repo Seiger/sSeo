@@ -76,6 +76,25 @@ if (PHP_SAPI === 'cli-server') {
             exit;
         }
     };
+    if (config('seiger.settings.sSeo.force_lowercase')) {
+        // Keep Core::getDocument(), including its publication and access checks.
+        $database = new Illuminate\Database\Capsule\Manager();
+        $database->addConnection(['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => 'evo_']);
+        $database->bootEloquent();
+        $connection = $database->getConnection();
+        $connection->statement('CREATE TABLE evo_site_content (
+            id INTEGER PRIMARY KEY, alias TEXT COLLATE NOCASE, published INTEGER, deleted INTEGER, privateweb INTEGER
+        )');
+        $connection->statement("INSERT INTO evo_site_content VALUES
+            (10, 'ExampleBrand', 1, 0, 0), (20, 'OtherBrand', 1, 0, 0), (30, 'otherbrand', 1, 0, 0),
+            (40, 'catalog', 1, 0, 0), (50, 'draft', 0, 0, 0), (60, 'private', 1, 0, 1),
+            (70, 'deleted', 1, 1, 0), (80, 'abc', 1, 0, 0), (90, 'mixedalias', 1, 0, 0)");
+        evo()->documentListing = [
+            'ExampleBrand' => 10, 'OtherBrand' => 20, 'otherbrand' => 30, 'catalog' => 40,
+            'draft' => 50, 'private' => 60, 'deleted' => 70, 'product/abc' => 80,
+            'mcp/abc' => 80, 'partner/return/abc' => 80, 'store/abc' => 80, 'mixedalias' => 90,
+        ];
+    }
     $dispatcher = new Illuminate\Events\Dispatcher($container);
     $container->instance('events', $dispatcher);
     // As in Evo, routes exist before processRoutes() binds the request.
@@ -207,7 +226,22 @@ try {
         }
         $checks++;
     }
-    echo 'PASS ' . count($cases) . " document redirects and {$checks} route checks (actual listener, built-in server)\n";
+    $caseChecks = [
+        ['/ExampleBrand', '/ExampleBrand/'], ['/ExampleBrand/', null], ['/OtherBrand/', null],
+        ['/Catalog?key=XyZ', '/catalog/?key=XyZ'], ['/Store/ABC/', '/store/abc/'],
+        ['/Draft/', null], ['/Private/', null], ['/Deleted/', null],
+        ['/PRODUCT/ABC/', null], ['/MCP/ABC/', null], ['/PARTNER/return/ABC/', null],
+    ];
+    foreach ($caseChecks as [$target, $expected]) {
+        [$status, $location, $body] = fetch($port, $target, '/', 'GET', ['X-Force-Lowercase' => '1']);
+        if ($expected === null
+            ? ($status !== 200 || $location !== '' || $body !== 'CONTINUED')
+            : ($status !== 301 || $location !== 'http://site.test' . $expected)) {
+            throw new RuntimeException("Alias case check for {$target}: {$status} {$location} {$body}");
+        }
+    }
+    echo 'PASS ' . count($cases) . " document redirects, {$checks} route checks and " . count($caseChecks)
+        . " alias case checks (actual listener, built-in server)\n";
 } finally {
     proc_terminate($server);
     proc_close($server);

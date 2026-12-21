@@ -1,14 +1,17 @@
 <?php namespace Seiger\sSeo\Support;
 
+use EvolutionCMS\Core;
 use Illuminate\Http\Request;
 use Illuminate\Routing\RouteCollectionInterface;
+use Illuminate\Support\Str;
 
 /**
  * Decide whether a front-end request may be canonicalized with a 301 redirect.
  *
  * Only safe navigations (GET/HEAD) are redirected: a 301 turns POST/PUT/PATCH/DELETE
  * into a body-less GET, which breaks forms, webhooks and JSON-RPC endpoints (e.g. MCP).
- * Requests under API-like path prefixes are never redirected either.
+ * Requests under API-like path prefixes are never redirected either. Resolve
+ * case changes using the CMS alias map without dispatching or binding routes.
  */
 class RedirectGuard
 {
@@ -120,6 +123,69 @@ class RedirectGuard
             }
         }
         return false;
+    }
+
+    /**
+     * Correct a mistyped alias only when the CMS can identify a public destination.
+     *
+     * Use exact keys from the complete path map. A case-insensitive SQL lookup
+     * can return a mixed-case alias for both spellings. Never infer a missing
+     * source from a partial map or change the shared URL processor's virtualDir.
+     * Only a plausible destination costs one published document lookup.
+     *
+     * @param Core $core CMS instance during OnLoadSettings.
+     * @param string $path Normalized path including the friendly suffix, without a query.
+     * @param string $baseUrl Installation directory, including its original case.
+     * @param string $suffix Configured friendly URL suffix.
+     * @return string|null Candidate for the caller's route check, or null to retain the case.
+     * @since 1.4.1
+     */
+    public static function lowercaseDocumentPath(Core $core, string $path, string $baseUrl, string $suffix): ?string
+    {
+        if (!$core->getConfig('friendly_alias_urls', true) || $core->getConfig('full_aliaslisting', false)
+            || $core->getConfig('aliaslistingfolder', false) || str_contains($path, '%')) {
+            return null;
+        }
+        $base = rtrim($baseUrl, '/') . '/';
+        if ($core->getConfig('check_sLang', false)) {
+            // sLang may have already removed the locale from the CMS lookup key.
+            $localized = rtrim((string)$core->getConfig('base_url', $base), '/') . '/';
+            if (!str_starts_with($localized, $base)) {
+                return null;
+            }
+            $base = $localized;
+        }
+        if (!str_starts_with($path, $base)) {
+            return null;
+        }
+        $alias = substr($path, strlen($base));
+        $prefix = (string)$core->getConfig('friendly_url_prefix', '');
+        if (!str_starts_with($alias, $prefix) || !str_ends_with($alias, $suffix)) {
+            return null;
+        }
+        $alias = substr($alias, strlen($prefix), $suffix === '' ? null : -strlen($suffix));
+        $lower = Str::lower($alias);
+        if ($alias === $lower || str_contains($lower, 'index.php') || str_contains($alias, '\\')) {
+            return null;
+        }
+
+        $listing = $core->documentListing;
+        $id = $listing[$lower] ?? null;
+        if (!is_int($id) || $id <= 0 || (array_key_exists($alias, $listing) && $listing[$alias] !== $id)) {
+            return null;
+        }
+        try {
+            $document = $core->getDocument($id, 'id,alias,privateweb', 1, 0);
+        } catch (\PDOException) {
+            // An optional correction must not block dispatch when the lookup fails.
+            return null;
+        }
+        if (($document['id'] ?? null) !== $id || ($document['privateweb'] ?? true)
+            || ($document['alias'] ?? null) !== basename($lower)) {
+            return null;
+        }
+
+        return $base . $prefix . $lower . $suffix;
     }
 
     /**

@@ -183,7 +183,7 @@ class CustomRouteCanonicalizationTest extends TestCase
     }
 
     /**
-     * A CMS fallback route cannot suppress suffix rules; lowercase is a strict opt-in.
+     * Only the explicit opt-in may correct the case of an existing lowercase alias.
      *
      * @param mixed $setting Explicit or malformed flag value.
      * @param string $expected Expected canonical CMS path.
@@ -195,12 +195,16 @@ class CustomRouteCanonicalizationTest extends TestCase
         [$router] = $this->routes();
         Context::$container->instance('router', $router);
         Context::$settings = ['seiger.settings.sSeo.force_lowercase' => $setting];
+        Context::$core->documentListing = ['examplebrand' => 10];
+        Context::$core->expects($setting === true ? self::once() : self::never())
+            ->method('getDocument')->with(10, 'id,alias,privateweb', 1, 0)
+            ->willReturn(['id' => 10, 'alias' => 'examplebrand', 'privateweb' => false]);
         $_SERVER['REQUEST_URI'] = '/shop/ExampleBrand?x=AbC&x=2&srsltid=remove';
         self::assertSame('http://example.test/shop/' . $expected . '?x=AbC&x=2', $this->location());
     }
 
     /**
-     * Only native true enables the legacy policy; other truthy values remain disabled.
+     * Only native true enables alias correction; other truthy values remain disabled.
      *
      * @return iterable<string, array{mixed, string}>
      * @since 1.4.0
@@ -211,6 +215,123 @@ class CustomRouteCanonicalizationTest extends TestCase
             yield 'off-' . $index => [$flag, 'ExampleBrand.html'];
         }
         yield 'explicit native true' => [true, 'examplebrand.html'];
+    }
+
+    /**
+     * Exercise the actual listener with a populated, incomplete or conflicting alias map.
+     * Independent suffix and tracking rules still apply when casing is preserved.
+     *
+     * @param string $uri Request under the installation directory.
+     * @param array<string, int> $listing Exact aliases available at settings load.
+     * @param string|null $target Expected path and query, or null for no redirect.
+     * @since 1.4.1
+     */
+    #[DataProvider('unverifiedTargets')]
+    public function testUnsafeCaseChangeIsSkipped(string $uri, array $listing, ?string $target): void
+    {
+        Context::$settings = ['seiger.settings.sSeo.force_lowercase' => true];
+        Context::$core->documentListing = $listing;
+        Context::$core->expects(self::never())->method('getDocument');
+        $_SERVER['REQUEST_URI'] = '/shop/' . $uri;
+        if ($target === null) {
+            self::assertSame([null], Event::dispatch('evolution.OnLoadSettings', [[]]));
+            self::assertSame([], Context::$redirects);
+        } else {
+            self::assertSame('http://example.test/shop/' . $target, $this->location());
+        }
+    }
+
+    /**
+     * An unknown destination must not turn into a permanent redirect.
+     *
+     * @return iterable<string, array{string, array<string, int>, string|null}>
+     * @since 1.4.1
+     */
+    public static function unverifiedTargets(): iterable
+    {
+        yield 'mixed-case canonical' => ['ExampleBrand.html', ['ExampleBrand' => 10], null];
+        yield 'missing lowercase target' => ['ExampleBrand', ['ExampleBrand' => 10], 'ExampleBrand.html'];
+        yield 'two resources' => ['OtherBrand.html', ['OtherBrand' => 20, 'otherbrand' => 30], null];
+        yield 'nested collision' => ['Shop/Item.html', ['Shop/Item' => 4, 'shop/item' => 5], null];
+        yield 'unrelated branch' => ['Shop/Item.html', ['item' => 5], null];
+        yield 'empty listing' => ['Unknown.html', [], null];
+        yield 'invalid target ID' => ['Unknown.html', ['unknown' => 0], null];
+        yield 'opaque encoded path' => ['A%2FB.html', ['a%2fb' => 5], null];
+        yield 'suffix and tracking' => ['Brand?x=AbC&x=2&srsltid=x', [], 'Brand.html?x=AbC&x=2'];
+    }
+
+    /**
+     * A stale listing must not publish a redirect to an unavailable or renamed document.
+     *
+     * @param array|false $document Result of the public document lookup.
+     * @since 1.4.1
+     */
+    #[DataProvider('staleDocuments')]
+    public function testTargetMustStillBePublicAndMatchItsAlias(array|false $document): void
+    {
+        Context::$settings = ['seiger.settings.sSeo.force_lowercase' => true];
+        Context::$core->documentListing = ['brand' => 15];
+        Context::$core->expects(self::once())->method('getDocument')->with(15, 'id,alias,privateweb', 1, 0)
+            ->willReturn($document);
+        $_SERVER['REQUEST_URI'] = '/shop/Brand.html';
+        self::assertSame([null], Event::dispatch('evolution.OnLoadSettings', [[]]));
+        self::assertSame([], Context::$redirects);
+    }
+
+    /**
+     * Simulate changes between building the alias cache and reading the destination.
+     *
+     * @return iterable<string, array{array|false}>
+     * @since 1.4.1
+     */
+    public static function staleDocuments(): iterable
+    {
+        yield 'missing or unpublished' => [false];
+        yield 'renamed' => [['id' => 15, 'alias' => 'Brand', 'privateweb' => false]];
+        yield 'different ID' => [['id' => 16, 'alias' => 'brand', 'privateweb' => false]];
+        yield 'private' => [['id' => 15, 'alias' => 'brand', 'privateweb' => true]];
+    }
+
+    /**
+     * A partial map cannot rule out a second, uncached document with the exact spelling.
+     * Check the configuration before querying a plausible destination.
+     *
+     * @since 1.4.1
+     */
+    public function testIncompleteAliasMapsKeepOriginalCase(): void
+    {
+        foreach (['full_aliaslisting', 'aliaslistingfolder', 'friendly_alias_urls'] as $key) {
+            $core = $this->createMock(Core::class);
+            $core->documentListing = ['brand' => 10];
+            $core->method('getConfig')->willReturnCallback(
+                static fn($name, $default = null) => $name === $key ? $key !== 'friendly_alias_urls' : $default
+            );
+            $core->expects(self::never())->method('getDocument');
+            self::assertNull(RedirectGuard::lowercaseDocumentPath($core, '/Brand/', '/', '/'));
+        }
+    }
+
+    /**
+     * The installation, language segment, prefix and suffix are outside the alias.
+     * A failed second read must not turn into a cached permanent redirect.
+     *
+     * @since 1.4.1
+     */
+    public function testOnlyAliasCaseChangesInsideLocalizedBase(): void
+    {
+        $core = $this->createMock(Core::class);
+        $core->documentListing = ['brand' => 10];
+        $core->method('getConfig')->willReturnCallback(static fn($name, $default = null) => [
+            'check_sLang' => true, 'base_url' => '/Shop/uk/', 'friendly_url_prefix' => 'Item-',
+        ][$name] ?? $default);
+        $core->expects(self::exactly(2))->method('getDocument')->willReturn(
+            ['id' => 10, 'alias' => 'brand', 'privateweb' => 0],
+            self::throwException(new \PDOException('Unavailable'))
+        );
+        $path = '/Shop/uk/Item-Brand.HTML';
+        self::assertSame('/Shop/uk/Item-brand.HTML', RedirectGuard::lowercaseDocumentPath($core, $path, '/Shop/', '.HTML'));
+        self::assertNull(RedirectGuard::lowercaseDocumentPath($core, $path, '/Shop/', '.HTML'));
+        self::assertNull(RedirectGuard::lowercaseDocumentPath($core, '/Shop/Item-Brand.HTML', '/Shop/', '.HTML'));
     }
 
     /**
