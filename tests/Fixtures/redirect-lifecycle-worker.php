@@ -75,12 +75,16 @@ namespace {
     $GLOBALS['sessionWrites'] = [];
     $GLOBALS['storedConnection'] = null;
     $GLOBALS['fileFixture'] = null;
-    if (in_array($scenario, ['file-robots', 'file-llms'], true)) {
+    if (in_array($scenario, ['file-robots', 'file-llms', 'file-sitemap', 'file-part'], true)) {
         $directory = tempnam(sys_get_temp_dir(), 'sseo-legacy-file-');
         if ($directory === false || !unlink($directory) || !mkdir($directory)) {
             throw new RuntimeException('Cannot allocate a legacy file fixture.');
         }
-        $filename = $scenario === 'file-robots' ? 'robots.txt' : 'llms.txt';
+
+        $filename = match ($scenario) {
+            'file-robots' => 'robots.txt', 'file-llms' => 'llms.txt', 'file-sitemap' => 'sitemap.xml',
+            'file-part' => 'sitemap-' . str_repeat('a', 32) . '-1.xml',
+        };
         $body = 'fixture ' . $filename;
         $file = $directory . '/' . $filename;
         if (file_put_contents($file, $body) !== strlen($body)) {

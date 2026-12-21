@@ -17,6 +17,8 @@ use Seiger\sSeo\Support\RedirectTarget;
 use Seiger\sSeo\Support\ResourceSeoAccess;
 use Seiger\sSeo\Support\ResourceSeoPayload;
 use Seiger\sSeo\Support\TrustedOrigin;
+use Seiger\sSeo\Support\SitemapParts;
+use Seiger\sSeo\Support\SitemapFileWriter;
 
 $sseoResourceDefaults = static fn (): array => [
     'robots' => '',
@@ -319,17 +321,17 @@ Event::listen('evolution.OnPageNotFound', function () {
             }
         }
 
-        if (request()->is('sitemap.xml')) {
-            $file = null;
-            if (file_exists(EVO_STORAGE_PATH . evo()->getConfig('site_key', 'default') . DIRECTORY_SEPARATOR . 'sitemap.xml')) {
-                $file = EVO_STORAGE_PATH . evo()->getConfig('site_key', 'default') . DIRECTORY_SEPARATOR . 'sitemap.xml';
-            } elseif (file_exists(EVO_BASE_PATH . 'sitemap.xml')) {
-                $file = EVO_BASE_PATH . 'sitemap.xml';
+        $sitemapName = request()->path();
+        if ($sitemapName === 'sitemap.xml' || SitemapParts::isName($sitemapName)) {
+            try {
+                $file = (new SitemapFileWriter(EVO_BASE_PATH, EVO_STORAGE_PATH))
+                    ->publicPath($sitemapName, evo()->getConfig('site_key', 'default'));
+            } catch (\InvalidArgumentException|\Seiger\sSeo\Support\DirectoryCreationException $exception) {
+                $file = null;
             }
-
-            if ($file) {
+            if ($file !== null) {
                 header('Content-Type: text/xml');
-                echo file_get_contents($file);
+                readfile($file);
                 exit;
             }
         }

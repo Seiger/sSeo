@@ -27,6 +27,11 @@
         "max_urls" => 50000,
         "max_bytes" => 52428800,
     ],
+    // Aggregate bounds for automatic splitting; per-file limits remain above.
+    "sitemap_split_limits" => [
+        "max_parts" => 1000,
+        "max_total_urls" => 1000000,
+    ],
     "product_attribute_aliases" => [],
     // Only these exact snippet names may run from original SEO fallback templates.
     "template_snippet_allowlist" => [],

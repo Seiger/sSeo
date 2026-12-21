@@ -206,6 +206,7 @@ function error_log(string $message): bool { Context::$diagnostics[] = $message; 
 /** Supply only the writer config seam without constructing a CMS application. @since 1.4.0 */
 function config(string $key, mixed $default = null): mixed
 {
+    if ($key === 'seiger.settings.sSeo.sitemap_split_limits') { return []; }
     if ($key !== 'seiger.settings.sSeo.sitemap_write_limits') { throw new \LogicException('Unexpected fixture config key'); }
     return Context::$sitemapWriteLimits;
 }

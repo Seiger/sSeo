@@ -237,7 +237,7 @@ class FrontendRedirectTest extends TestCase
     }
 
     /**
-     * Skipping a bad rule must retain the actual robots/llms file response below it.
+     * Skipping a bad rule retains actual robots/llms and index/immutable-part file responses.
      *
      * @param string $name Owned file to serve after skipping the invalid rule.
      * @since 1.4.0
@@ -248,20 +248,21 @@ class FrontendRedirectTest extends TestCase
         $result = $this->runWorker('file-' . $name, 'javascript:marker', 302, false, false);
         self::assertFalse($result['rejected']);
         self::assertSame([], $result['at_headers']);
-        self::assertSame(['Content-Type: text/plain'], $result['native_headers']);
-        self::assertSame('fixture ' . $name . '.txt', $result['file_output']);
+        self::assertSame(['Content-Type: ' . (in_array($name, ['sitemap', 'part'], true) ? 'text/xml' : 'text/plain')], $result['native_headers']);
+        $filename = $name === 'part' ? 'sitemap-' . str_repeat('a', 32) . '-1.xml' : $name . ($name === 'sitemap' ? '.xml' : '.txt');
+        self::assertSame('fixture ' . $filename, $result['file_output']);
         self::assertTrue($result['file_unchanged']);
         self::assertSame(base64_encode('javascript:marker'), $result['stored_target']);
         self::assertSame(1, $result['stored_count']);
     }
 
     /**
-     * Cover both generated SEO text-file branches without starting an HTTP server.
+     * Cover text files and both sitemap response branches without starting an HTTP server.
      *
      * @return array<array{string}> File response names.
      * @since 1.4.0
      */
-    public static function fileFallbacks(): array { return [['robots'], ['llms']]; }
+    public static function fileFallbacks(): array { return [['robots'], ['llms'], ['sitemap'], ['part']]; }
 
     /**
      * Trusted WWW origins do not bypass the core's stricter external URL guard.

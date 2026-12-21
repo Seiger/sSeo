@@ -71,7 +71,7 @@ abstract class AtomicSeoFileWriter
      */
     public function destination(mixed $root, string $filename, mixed $siteKey = null): string
     {
-        if (!in_array($filename, $this->filenames(), true)) {
+        if (!$this->allowsFilename($filename)) {
             throw new InvalidArgumentException('Unsupported SEO file filename.');
         }
         $root = $this->canonicalRoot($root);
@@ -304,6 +304,9 @@ abstract class AtomicSeoFileWriter
 
     /** @return list<string> Fixed basenames permitted by the concrete policy. @since 1.4.0 */
     abstract protected function filenames(): array;
+
+    /** Let concrete policies admit generated literal names while keeping text-editor basenames fixed. @since 1.4.0 */
+    protected function allowsFilename(string $filename): bool { return in_array($filename, $this->filenames(), true); }
 
     /**
      * Preserve each public writer's exception contract around the shared protocol.

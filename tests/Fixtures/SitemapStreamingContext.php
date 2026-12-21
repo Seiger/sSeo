@@ -10,6 +10,8 @@ final class Context
 {
     public static ?Core $core = null;
     public static mixed $limits = [];
+    public static mixed $splitLimits = [];
+    public static array $origins = ['https://example.test'];
     public static array $diagnostics = [];
 }
 
@@ -58,7 +60,15 @@ final class Origin
 /** Return only an inert Core double. @since 1.4.0 */
 function evo(): Core { return Context::$core; }
 /** Return only server-supplied test output limits. @since 1.4.0 */
-function config(string $key, mixed $default = null): mixed { return Context::$limits; }
+function config(string $key, mixed $default = null): mixed
+{
+    return match ($key) {
+        'seiger.settings.sSeo.sitemap_write_limits' => Context::$limits,
+        'seiger.settings.sSeo.sitemap_split_limits' => Context::$splitLimits,
+        'seiger.settings.sSeo.redirect_trusted_origins' => Context::$origins,
+        default => $default,
+    };
+}
 /** Resolve document URLs as literal strings without routing/HTTP. @since 1.4.0 */
 function url(mixed $id): string { return 'https://example.test/document-' . $id; }
 /** Retain expected publication diagnostics for isolated assertions. @since 1.4.0 */

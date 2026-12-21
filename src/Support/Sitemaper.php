@@ -9,6 +9,8 @@ use Illuminate\Support\Facades\Cache;
  * opening content. XMLReader receives an already-open local stream, never a URI;
  * fallback and gzip use that same boundary. Traversal-wide finite budgets stop
  * incomplete operations before cache writes; no remote transport is provided.
+ * Generated index PIs map matching public locs to required local sibling parts;
+ * unannotated URLs remain denied and all mapped siblings still pass source policy.
  */
 class Sitemaper
 {
@@ -62,15 +64,17 @@ class Sitemaper
      * @param array $writes Persistent misses admitted only after complete success.
      * @param string|null $parent Validated index path for relative children.
      * @param int $depth Root-zero index depth.
+     * @param bool $required A generated sibling must exist and remain authorized; otherwise fail the traversal.
      * @return int Complete count for this unique file and its admitted descendants.
      * @since 1.4.0
      */
     protected static function countFile(string $source, LocalSitemapPolicy $policy, array &$visited, SitemapBudget $budget,
-        array &$records, array &$writes, ?string $parent = null, int $depth = 0): int
+        array &$records, array &$writes, ?string $parent = null, int $depth = 0, bool $required = false): int
     {
         $budget->checkTime();
         $path = $policy->resolve($source, $parent);
         $budget->checkTime();
+        if ($path === null && $required) { throw new SitemapReadException('source_read'); }
         if ($path === null || isset($visited[$path])) { return 0; }
         $budget->enterFile($depth);
         $visited[$path] = true;
@@ -90,7 +94,7 @@ class Sitemaper
                 if ($entry['type'] === 'root') { $root = $entry['value']; }
                 elseif ($entry['type'] === 'url') { $count++; }
                 elseif ($entry['type'] === 'sitemap' && $entry['value'] !== '') {
-                    $count += static::countFile($entry['value'], $policy, $visited, $budget, $records, $writes, $path, $depth + 1);
+                    $count += static::countFile($entry['value'], $policy, $visited, $budget, $records, $writes, $path, $depth + 1, $entry['required'] ?? false);
                 }
             }
             $budget->checkTime();
@@ -220,14 +224,16 @@ class Sitemaper
      * @param SitemapBudget $budget Shared traversal-wide accounting.
      * @param string|null $parent Canonical index file for relative child resolution.
      * @param int $depth Index edges from the root, whose depth is zero.
+     * @param bool $required Whether a missing/denied generated sibling makes the traversal incomplete.
      * @return \Generator<string> Page loc per url entry, including empty locs for count().
      * @since 1.4.0
      */
-    private static function walk(string $source, LocalSitemapPolicy $policy, array &$visited, SitemapBudget $budget, ?string $parent = null, int $depth = 0): \Generator
+    private static function walk(string $source, LocalSitemapPolicy $policy, array &$visited, SitemapBudget $budget, ?string $parent = null, int $depth = 0, bool $required = false): \Generator
     {
         $budget->checkTime();
         $path = $policy->resolve($source, $parent);
         $budget->checkTime();
+        if ($path === null && $required) { throw new SitemapReadException('source_read'); }
         if ($path === null || isset($visited[$path])) {
             return;
         }
@@ -238,7 +244,7 @@ class Sitemaper
             if ($entry['type'] === 'url') {
                 yield $entry['value'];
             } elseif ($entry['type'] === 'sitemap' && $entry['value'] !== '') {
-                yield from static::walk($entry['value'], $policy, $visited, $budget, $path, $depth + 1);
+                yield from static::walk($entry['value'], $policy, $visited, $budget, $path, $depth + 1, $entry['required'] ?? false);
             }
         }
     }
@@ -281,11 +287,15 @@ class Sitemaper
     }
 
     /**
-     * Parse only the supplied staged snapshot with the existing XML security/profile rules.
+     * Parse the staged snapshot, recognizing only literal generated local-part PIs.
+     *
+     * This translates annotated public locs to sibling names before LocalSitemapPolicy
+     * authorizes them. Missing generated parts fail, not silently reduce the count;
+     * unrelated HTTP locs never gain remote transport or a general URL/file mapping.
      *
      * @param resource $stream Already staged stream, owned by the caller.
      * @param SitemapBudget $budget Shared deadline checked through both parsers.
-     * @return \Generator<array{type:string,value:string}> Root and direct URL/index entries.
+     * @return \Generator<array{type:string,value:string,required?:bool}> Root and direct URL/index entries.
      * @since 1.4.0
      */
     protected static function parsedEntries($stream, SitemapBudget $budget): \Generator
@@ -327,18 +337,25 @@ class Sitemaper
                     if (($root === 'urlset' && $reader->localName === 'url')
                         || ($root === 'sitemapindex' && $reader->localName === 'sitemap')) {
                         $depth = $reader->depth;
+                        $local = null;
+                        $seenLoc = false;
                         $loc = '';
                         if (!$reader->isEmptyElement) {
                             while (self::xmlOperation(static fn() => $reader->read(), $budget)) {
                                 if ($reader->nodeType === \XMLReader::END_ELEMENT && $reader->depth === $depth) {
                                     break;
                                 }
+                                if ($reader->nodeType === \XMLReader::PI && $reader->depth === $depth + 1 && $reader->name === SitemapParts::PI_TARGET && !$seenLoc && $local === null) {
+                                    $local = trim($reader->value);
+                                }
                                 if ($reader->nodeType === \XMLReader::ELEMENT && $reader->depth === $depth + 1 && $reader->localName === 'loc') {
+                                    $seenLoc = true;
                                     $loc = trim(self::xmlOperation(static fn() => $reader->readString(), $budget));
                                 }
                             }
                         }
-                        yield ['type' => $root === 'urlset' ? 'url' : 'sitemap', 'value' => $loc];
+                        $sibling = $root === 'sitemapindex' ? SitemapParts::local($loc, $local) : null;
+                        yield ['type' => $root === 'urlset' ? 'url' : 'sitemap', 'value' => $sibling ?? $loc, 'required' => $sibling !== null];
                     }
                 }
                 return;
@@ -355,8 +372,8 @@ class Sitemaper
             if (str_starts_with($xml, "\xEF\xBB\xBF")) {
                 $xml = substr($xml, 3);
             }
-            $xml = preg_replace('~<!--.*?-->|<\?.*?\?>~s', '', $xml);
-            if (!preg_match('~\A\s*<(urlset|sitemapindex)\b~', $xml, $root)) {
+            $xml = preg_replace('~<!--.*?-->|<\?(?!sseo-local-v1\b).*?\?>~s', '', $xml);
+            if (!preg_match('~\A\s*<(urlset|sitemapindex)\b([^>]*)>~', $xml, $root)) {
                 return;
             }
             if (!preg_match('~(?:</' . $root[1] . '\s*>|<' . $root[1] . '\b[^>]*/\s*>)\s*\z~s', $xml)) {
@@ -390,7 +407,9 @@ class Sitemaper
                 } elseif (preg_match('~<loc\b~i', $content) && !preg_match('~<loc\b[^>]*/\s*>~i', $content)) {
                     throw new SitemapReadException('xml');
                 }
-                yield ['type' => $tag, 'value' => $loc];
+                $local = preg_match('~\A\s*<\?sseo-local-v1\s+([^?<>]+)\?>\s*<loc\b~', $content, $annotation) ? trim($annotation[1]) : null;
+                $sibling = $tag === 'sitemap' ? SitemapParts::local($loc, $local) : null;
+                yield ['type' => $tag, 'value' => $sibling ?? $loc, 'required' => $sibling !== null];
             }
 
         } finally {

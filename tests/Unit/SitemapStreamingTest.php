@@ -17,6 +17,7 @@ use Seiger\sSeo\Support\SitemapWriteLimitExceeded;
 use Seiger\sSeo\Tests\Fixtures\Streaming\Context;
 
 require_once dirname(__DIR__) . '/Fixtures/SitemapStreamingContext.php';
+require_once dirname(__DIR__) . '/Fixtures/SitemapContext.php';
 
 /** Run all six producer branches through actual joined SQLite pagination and atomic XML publication. @since 1.4.0 */
 #[RunTestsInSeparateProcesses]
@@ -96,6 +97,41 @@ class SitemapStreamingTest extends TestCase
         self::assertSame([], Context::$diagnostics); self::assertSame([], glob(dirname($this->file($site)) . '/.*.tmp'));
     }
 
+    /** All six real producer branches publish parts and a registered public index when a per-file cap is reached. @since 1.4.0 */
+    #[DataProvider('layouts')]
+    public function testAutomaticSplitting(bool $site): void
+    {
+        Context::$limits = ['max_urls' => 400];
+        $this->generate($this->controller(), $site);
+        $file = $this->file($site); $index = new \DOMDocument();
+        self::assertTrue($index->loadXML(file_get_contents($file), LIBXML_NONET));
+        self::assertSame('sitemapindex', $index->documentElement->localName);
+        self::assertCount(5, $index->getElementsByTagName('loc'));
+        foreach ($index->getElementsByTagName('loc') as $loc) {
+            self::assertStringStartsWith('https://example.test/sitemap-', $loc->textContent);
+            $part = file_get_contents(dirname($file) . '/' . basename($loc->textContent));
+            self::assertLessThanOrEqual(400, substr_count($part, '<url>'));
+        }
+        \Illuminate\Support\Facades\Cache::swap(new \Illuminate\Cache\Repository(new \Illuminate\Cache\ArrayStore()));
+        \Seiger\sSeo\Tests\Fixtures\Sitemap\Context::$directories = [$this->root];
+        self::assertSame(1800, \Seiger\sSeo\Tests\Fixtures\Sitemap\Probe::count($file));
+        self::assertSame([], Context::$diagnostics);
+    }
+
+    /** An unregistered public origin cannot publish a partial set or replace the old index. @since 1.4.0 */
+    #[DataProvider('layouts')]
+    public function testUnregisteredSplitOrigin(bool $site): void
+    {
+        Context::$limits = ['max_urls' => 400]; Context::$origins = ['https://registered.test'];
+        $file = $this->file($site); if (!is_dir(dirname($file))) { mkdir(dirname($file), 0700, true); }
+        file_put_contents($file, 'previous XML'); $controller = $this->controller();
+        try { $this->generate($controller, $site); self::fail('Expected unregistered origin rejection'); }
+        catch (\InvalidArgumentException $exception) { self::assertSame('Unregistered sitemap index origin.', $exception->getMessage()); }
+        self::assertSame('previous XML', file_get_contents($file));
+        self::assertSame([], glob(dirname($file) . '/sitemap-*.xml'));
+        self::assertFileDoesNotExist($controller->spoolPath);
+    }
+
     /** A failure fetching a later page closes its spool and keeps the previous published XML. @since 1.4.0 */
     #[DataProvider('layouts')]
     public function testLaterQueryFailure(bool $site): void
@@ -113,15 +149,15 @@ class SitemapStreamingTest extends TestCase
         self::assertSame([], glob(dirname($file) . '/.*.tmp'));
     }
 
-    /** The first overflowing unique URL stops fetching later pages and preserves XML. @since 1.4.0 */
+    /** The aggregate URL cap stops fetching later pages and preserves XML when splitting is enabled. @since 1.4.0 */
     #[DataProvider('layouts')]
     public function testOverflowStopsPaging(bool $site): void
     {
         $file = $this->file($site); if (!is_dir(dirname($file))) { mkdir(dirname($file), 0700, true); }
-        file_put_contents($file, 'previous XML'); Context::$limits = ['max_urls' => 1];
+        file_put_contents($file, 'previous XML'); Context::$splitLimits = ['max_total_urls' => 1];
         $this->database->getConnection()->enableQueryLog(); $controller = $this->controller();
         try { $this->generate($controller, $site); self::fail('Expected URL limit'); }
-        catch (SitemapWriteLimitExceeded $exception) { self::assertSame('max_urls', $exception->limit); }
+        catch (SitemapWriteLimitExceeded $exception) { self::assertSame('max_total_urls', $exception->limit); }
         self::assertCount(1, $this->database->getConnection()->getQueryLog());
         self::assertSame('previous XML', file_get_contents($file));
         self::assertFileDoesNotExist($controller->spoolPath); self::assertCount(1, Context::$diagnostics);

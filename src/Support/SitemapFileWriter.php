@@ -7,7 +7,7 @@ use RuntimeException;
 use Throwable;
 
 /**
- * Publish generated XML only to the configured root or one multisite sitemap.
+ * Publish generated XML sets only to the configured root or one multisite directory.
  *
  * Candidate paths are matched lexically against configured/canonical anchors
  * before any candidate link can be resolved. The shared publisher then rejects
@@ -125,30 +125,91 @@ class SitemapFileWriter extends AtomicSeoFileWriter
     }
 
     /**
-     * Publish a fully budgeted disk-backed document through the same atomic fence.
+     * Publish one bounded urlset or an immutable part set under the existing root fence.
      *
      * Caller owns the document and closes it on success, failure or superseded work.
      * Direct documents rotate the stamp only after final budget validation. No live
-     * file is touched until every chunk has been copied, flushed and synced.
+     * file is touched until every chunk has been copied, flushed and synced. Parts
+     * are written first; the index is replaced last. Failure removes only newly
+     * published parts. Older complete sets remain for readers holding old indexes.
      *
      * @param string $file Configured root or one registered site sitemap.
      * @param SitemapDocument $document Serialized entries in an owned temporary file.
      * @param SitemapGeneration|null $generation Handle registered before resource reads.
+     * @param string|null $publicBase Authorized HTTP(S) directory URL, required only for a multi-part set.
      * @return bool True after replacement; false for a superseded registered attempt.
      * @since 1.4.0
      */
-    public function publishDocument(string $file, SitemapDocument $document, ?SitemapGeneration $generation = null): bool
+    public function publishDocument(string $file, SitemapDocument $document, ?SitemapGeneration $generation = null, ?string $publicBase = null): bool
     {
         $document->validate();
+        $names = [];
+        $index = null;
+        if ($document->partCount() > 1) {
+            $token = $this->partToken();
+            for ($part = 1; $part <= $document->partCount(); $part++) { $names[] = 'sitemap-' . $token . '-' . $part . '.xml'; }
+            $index = SitemapParts::index($names, $publicBase ?? '');
+        }
         [$root, $key] = $this->locate($file);
         return $this->withFileLock($root, 'sitemap.xml', $key, $this->directoryMode,
-            function (string $path, $lock) use ($document, $generation): bool {
+            function (string $path, $lock) use ($document, $generation, $root, $key, $names, $index): bool {
                 if ($generation === null) { $this->beforeReplace($path, $lock); }
                 elseif (!$this->matchesGeneration($path, $lock, $generation)) { return false; }
-                $this->replaceChunksLocked($path, $document->chunks());
-                return true;
+                $created = [];
+                $published = false;
+                try {
+                    foreach ($names as $part => $name) {
+                        $target = $this->destination($root, $name, $key);
+                        if (file_exists($target) || is_link($target)) { throw new RuntimeException('Sitemap part already exists.'); }
+                        $this->replaceChunksLocked($target, $document->chunks($part));
+                        $created[] = $target;
+                    }
+                    if ($index === null) { $this->replaceChunksLocked($path, $document->chunks()); }
+                    else { $this->replaceChunksLocked($path, [$index]); }
+                    $published = true;
+                    return true;
+                } finally {
+                    // Old generations are intentionally retained for readers holding an old index.
+                    if (!$published) {
+                        foreach ($created as $target) {
+                            try {
+                                if (!$this->io('unlink', $target)) { throw new RuntimeException('Cannot remove unpublished sitemap part.'); }
+                            } catch (Throwable $cleanup) { error_log('sSeo unpublished sitemap cleanup failed: ' . $cleanup->getMessage()); }
+                        }
+                    }
+                }
             });
     }
+
+    /**
+     * Select an existing public index/part under the current site's fixed layout.
+     *
+     * Root fallback is used only when the site has no own sitemap.xml. A missing
+     * site part never falls back to another site's root part. No directory or lock
+     * is created while serving; links/special files fail the shared path policy.
+     *
+     * @since 1.4.0
+     */
+    public function publicPath(string $name, mixed $siteKey = null): ?string
+    {
+        if (!$this->allowsFilename($name)) { return null; }
+        $root = $this->basePath; $key = null;
+        if ($siteKey !== null) {
+            $siteIndex = $this->siteDestination($siteKey);
+            if (is_file($siteIndex)) { $root = $this->storagePath; $key = $siteKey; }
+        }
+        $path = $this->destination($root, $name, $key);
+        return is_file($path) && is_readable($path) ? $path : null;
+    }
+
+    /** Admit only immutable literal part basenames in addition to the fixed index name. @since 1.4.0 */
+    protected function allowsFilename(string $filename): bool
+    {
+        return $filename === 'sitemap.xml' || SitemapParts::isName($filename);
+    }
+
+    /** Generate a fresh immutable namespace for this publication attempt, independently of wall-clock time. @since 1.4.0 */
+    protected function partToken(): string { return bin2hex(random_bytes(16)); }
 
     /** Check an admitted handle against the locked fixed target and durable current stamp. @since 1.4.0 */
     private function matchesGeneration(string $path, $lock, SitemapGeneration $generation): bool

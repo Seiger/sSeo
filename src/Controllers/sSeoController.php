@@ -46,6 +46,7 @@ use Seiger\sSeo\Support\SitemapFileWriter;
 use Seiger\sSeo\Support\SitemapWriteException;
 use Seiger\sSeo\Support\SitemapGeneration;
 use Seiger\sSeo\Support\SitemapDocument;
+use Seiger\sSeo\Support\SitemapParts;
 use Seiger\sSeo\Support\SitemapWriteLimitExceeded;
 use Seiger\sSeo\Support\SitemapLimitExceeded;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
@@ -989,7 +990,8 @@ class sSeoController
      * Register before resource reads. Only the latest admitted attempt can publish;
      * a failed newer attempt preserves published XML without reviving older work.
      * Joined rows are read in stable 250-row pages; serialized entries are spooled
-     * to disk, retaining only deduplication keys and positions in memory.
+     * to disk, retaining only deduplication keys and positions in memory. Oversized
+     * output splits into bounded parts and a last-published index on a registered origin.
      * Source dates are strictly validated from raw attributes; bad dates omit only
      * lastmod and never invent a current date or discard the resource URL.
      *
@@ -1002,10 +1004,11 @@ class sSeoController
     {
         $file = $this->sitemapDestination();
         $generation = $this->beginSitemapGeneration($file);
-        $document = new SitemapDocument($this->sitemapWriteLimits(), true);
+        $document = new SitemapDocument($this->sitemapWriteLimits(), true, config('seiger.settings.sSeo.sitemap_split_limits', []));
         try {
             $isLang = evo()->getConfig('check_sLang', false);
             $baseUrl = trim(evo()->getConfig('site_url', '/'), '/');
+            $document->publicBase($baseUrl . '/');
 
             // Evolution CMS Resources
             $resources = SiteContent::leftJoin('s_seo', function($join) {
@@ -1132,6 +1135,7 @@ class sSeoController
      * - A newer registration permanently supersedes this attempt even if that newer run fails.
      * - Raw source dates use strict validation; invalid lastmod leaves the URL intact.
      * - Stable 250-row joined pages and disk-backed entries avoid full result/XML arrays.
+     * - Oversized sets publish bounded immutable parts before the registered-origin index.
      * - Core getChildIds still supplies an in-memory domain membership list.
      *
      * @param int $root The root ID for the specific multisite. If no multisite is found, it defaults to `0`.
@@ -1145,7 +1149,7 @@ class sSeoController
         $domain = $this->sitemapDomain($root);
         $file = $this->sitemapDestination($domain->key ?? '');
         $generation = $this->beginSitemapGeneration($file);
-        $document = new SitemapDocument($this->sitemapWriteLimits(), true);
+        $document = new SitemapDocument($this->sitemapWriteLimits(), true, config('seiger.settings.sSeo.sitemap_split_limits', []));
         try {
             // Refresh payload metadata after registration; the first read only selects a target.
             $domain = $this->sitemapDomain($root);
@@ -1156,6 +1160,7 @@ class sSeoController
 
             $isLang = evo()->getConfig('check_sLang', false);
             $baseUrl = trim(\Seiger\sMultisite\Facades\sMultisite::scheme(evo()->getConfig('server_protocol', 'https') . '://' . $domain->domain), '/');
+            $document->publicBase($baseUrl . '/');
 
             if ($domain->resource == 0) {
                 $domainBaseIds = evo()->getChildIds(0, 1);
@@ -1369,11 +1374,17 @@ class sSeoController
         if ($loc !== '') { $document->add($url['loc'], $loc, $url); }
     }
 
-    /** Validate final output before selecting a writer, then copy bounded chunks under its fence. @since 1.4.0 */
+    /** Validate a single document/set and authorize a split index origin before atomic publication. @since 1.4.0 */
     protected function publishSitemapDocument(string $file, SitemapDocument $document, ?SitemapGeneration $generation = null): bool
     {
         $document->validate();
-        $published = $this->sitemapWriter()->publishDocument($file, $document, $generation);
+        $base = null;
+        if ($document->partCount() > 1) {
+            $origins = TrustedOrigin::configured(evo()->getConfig(...), config('seiger.settings.sSeo.redirect_trusted_origins', []));
+            $base = SitemapParts::registeredBase($document->publicBase(), $origins, (int)config('seiger.settings.sSeo.manage_www', 0));
+            if ($base === null) { throw new InvalidArgumentException('Unregistered sitemap index origin.'); }
+        }
+        $published = $this->sitemapWriter()->publishDocument($file, $document, $generation, $base);
         if (!$published) { error_log('sSeo sitemap generation skipped: superseded.'); }
         return $published;
     }

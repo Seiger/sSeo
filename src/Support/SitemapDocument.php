@@ -12,7 +12,8 @@ use Throwable;
  * Only normalized URL keys, offsets and lengths remain in memory. Generator mode
  * preserves last metadata for an identical raw URL while retaining the first raw
  * spelling of a normalized URL. Direct prepared rows remain first-entry-wins.
- * Temporary disk use can grow with duplicate replacements; it is not a disk quota.
+ * Optional generator splitting plans final entries into bounded urlsets. Temporary
+ * disk use can grow with duplicate replacements; it is not a disk quota.
  *
  * @since 1.4.0
  */
@@ -25,18 +26,36 @@ class SitemapDocument
     private array $offsets = [];
     private array $lengths = [];
     private array $origins = [];
+    private array $order = [];
+    private ?array $plan = null;
     private ?SitemapWriteBudget $countBudget = null;
     private bool $closed = false;
+    private ?string $publicBase = null;
 
-    /** Bind raw output limits without opening a file or reading generator resources. @since 1.4.0 */
-    public function __construct(private mixed $limits = [], private bool $replaceExact = false) {}
+    /**
+     * Bind per-file limits, duplicate semantics and optional aggregate splitting bounds.
+     *
+     * Null splitLimits preserves strict single-file prepared-array behavior; []
+     * enables finite default set bounds. No source reads or file creation occur here.
+     *
+     * @since 1.4.0
+     */
+    public function __construct(private mixed $limits = [], private bool $replaceExact = false, private mixed $splitLimits = null) {}
+
+    /** Capture the owning generator URL candidate; its origin is authorized before a multi-file publication. @since 1.4.0 */
+    public function publicBase(?string $value = null): ?string
+    {
+        if ($value !== null) { $this->assertOpen(); $this->publicBase = $value; }
+        return $this->publicBase;
+    }
 
     /**
      * Serialize one admitted row, retaining only its last required disk position.
      *
      * The controller supplies validated raw and normalized loc text. Optional
-     * metadata validation stays in SitemapXml. Unique URL overflow stops collection;
-     * byte overflow is checked against final replacements before publication.
+     * metadata validation stays in SitemapXml. Strict mode bounds unique URLs;
+     * split mode applies its aggregate URL bound. Final replacement lengths decide
+     * per-part byte boundaries, so an obsolete duplicate does not force a split.
      *
      * @param string $rawLoc Original URL spelling before controller normalization.
      * @param string $loc Normalized URL used as the deduplication key.
@@ -51,7 +70,12 @@ class SitemapDocument
         if ($entry === null) { return; }
         if (!AtomicSeoFileWriter::accepts($entry)) { throw new \InvalidArgumentException('Invalid sitemap XML text.'); }
         $this->countBudget ??= new SitemapWriteBudget($this->limits, strlen(self::HEADER) + strlen(self::FOOTER));
-        if (!isset($this->offsets[$loc])) { $this->countBudget->acceptBytes(0); }
+        if (!isset($this->offsets[$loc])) {
+            if ($this->splitLimits === null) { $this->countBudget->acceptBytes(0); }
+            elseif (count($this->offsets) >= SitemapParts::limits($this->splitLimits)['max_total_urls']) {
+                throw new SitemapWriteLimitExceeded('max_total_urls');
+            }
+        }
         try {
             if ($this->stream === null) {
                 $this->stream = $this->io('tmpfile');
@@ -66,35 +90,60 @@ class SitemapDocument
                 $written = $this->io('fwrite', $this->stream, $chunk);
                 if (!is_int($written) || $written <= 0 || $written > strlen($chunk)) { throw new RuntimeException('Incomplete sitemap spool write.'); }
             }
+            if (!isset($this->offsets[$loc])) { $this->order[] = $loc; }
             $this->offsets[$loc] = $offset;
             $this->lengths[$loc] = $length;
+            $this->plan = null;
             if ($this->replaceExact) { $this->origins[$loc] = $rawLoc; }
         } catch (Throwable $exception) { throw new SitemapWriteException('Cannot spool sitemap XML.', 0, $exception); }
     }
 
-    /** Check exact final URL/byte totals, including the envelope, before selecting a publisher. @since 1.4.0 */
+    /** Plan final entries into bounded ranges, reserving each envelope; strict mode rejects overflow. @since 1.4.0 */
     public function validate(): void
     {
         $this->assertOpen();
+        if ($this->plan !== null) { return; }
         $budget = new SitemapWriteBudget($this->limits, strlen(self::HEADER) + strlen(self::FOOTER));
-        foreach ($this->lengths as $length) { $budget->acceptBytes($length); }
+        $split = $this->splitLimits === null ? null : SitemapParts::limits($this->splitLimits);
+        $parts = []; $start = 0; $count = 0;
+        foreach ($this->lengths as $length) {
+            try { $budget->acceptBytes($length); }
+            catch (SitemapWriteLimitExceeded $exception) {
+                if ($split === null || $count === 0) { throw $exception; }
+                $parts[] = ['start' => $start, 'count' => $count];
+                if (count($parts) >= $split['max_parts']) { throw new SitemapWriteLimitExceeded('max_parts'); }
+                $start += $count; $count = 0;
+                $budget = new SitemapWriteBudget($this->limits, strlen(self::HEADER) + strlen(self::FOOTER));
+                $budget->acceptBytes($length);
+            }
+            $count++;
+        }
+        $parts[] = ['start' => $start, 'count' => $count];
+        $this->plan = $parts;
     }
 
+    /** Return the complete validated part count; zero URLs still form one ordinary urlset. @since 1.4.0 */
+    public function partCount(): int { $this->validate(); return count($this->plan); }
+
     /**
-     * Yield validated XML in bounded chunks from the same owned spool.
+     * Yield one validated part in bounded chunks from the same owned spool.
      *
      * May be replayed after a failed publication. Caller must not mutate/close the
      * document while consuming this iterator; no source queries are repeated.
      *
-     * @return \Generator<string> Complete document, with chunks of at most 8192 bytes.
+     * @param int $part Zero-based range from the validated plan; ordinary documents use 0.
+     * @return \Generator<string> One complete urlset, with chunks of at most 8192 bytes.
      * @since 1.4.0
      */
-    public function chunks(): \Generator
+    public function chunks(int $part = 0): \Generator
     {
         $this->validate();
+        if (!isset($this->plan[$part])) { throw new \InvalidArgumentException('Invalid sitemap part.'); }
         yield self::HEADER;
         try {
-            foreach ($this->offsets as $loc => $offset) {
+            $range = $this->plan[$part];
+            for ($position = $range['start'], $end = $position + $range['count']; $position < $end; $position++) {
+                $loc = $this->order[$position]; $offset = $this->offsets[$loc];
                 if ($this->io('fseek', $this->stream, $offset) !== 0) { throw new RuntimeException('Cannot read sitemap spool position.'); }
                 for ($remaining = $this->lengths[$loc]; $remaining > 0; $remaining -= strlen($chunk)) {
                     $chunk = $this->io('fread', $this->stream, min(8192, $remaining));
@@ -111,7 +160,8 @@ class SitemapDocument
     {
         if (is_resource($this->stream)) { fclose($this->stream); }
         $this->stream = null;
-        $this->offsets = $this->lengths = $this->origins = [];
+        $this->offsets = $this->lengths = $this->origins = $this->order = [];
+        $this->plan = null;
         $this->closed = true;
     }
 
