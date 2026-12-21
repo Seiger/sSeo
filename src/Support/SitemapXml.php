@@ -65,13 +65,14 @@ final class SitemapXml
      *
      * The timestamp profile requires seconds, permits fractional seconds and accepts
      * Z or offsets up to +/-14:00. Years are 0001-9999; leap seconds and date-parser
-     * rollovers are not accepted. Existing Carbon ATOM output fits this profile.
+     * rollovers are not accepted. Generators reuse this check before converting
+     * known source dates; native date parsing is never used to repair this input.
      *
      * @param mixed $value Optional raw lastmod string.
      * @return string|null Original valid lexical value, otherwise no lastmod element.
      * @since 1.4.0
      */
-    private static function lastmod(mixed $value): ?string
+    public static function lastmod(mixed $value): ?string
     {
         if (!is_string($value) || preg_match('/\A([0-9]{4})-([0-9]{2})-([0-9]{2})(?:T([0-9]{2}):([0-9]{2}):([0-9]{2})(?:\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2}))?\z/', $value, $parts) !== 1) {
             return null;

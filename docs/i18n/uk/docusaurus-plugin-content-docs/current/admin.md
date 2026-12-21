@@ -88,7 +88,15 @@ Writer sitemap явно декларує UTF-8 та XML-кодує кожне п
 - `changefreq`: точно `always`, `hourly`, `daily`, `weekly`, `monthly`, `yearly` або `never` у нижньому регістрі.
 - `priority`: десятковий рядок без знака в `[0,1]`, ціле число `0`/`1` або скінченний float у цьому діапазоні. Точність рядків зберігається; знаки, пробіли, десяткова кома й експоненційна нотація в рядках відхиляються. Малі native float розгортаються в десяткову нотацію без округлення до нуля. Writer не підставляє fallback priority.
 
-Джерело: [протокол Sitemap](https://www.sitemaps.org/protocol.html). Наведені форми timestamp і decimal описують прийнятий writer-ом профіль вводу. Чинні генератори й надалі форматують вихідні дати через Carbon до цієї межі; валідація БД і парсинг дат у генераторах залишаються окремими питаннями. Ліміти вихідного XML описані нижче. Публікація файла працює за описаною нижче політикою. Міграція БД не потрібна.
+Джерело: [протокол Sitemap](https://www.sitemaps.org/protocol.html). Наведені форми timestamp і decimal описують прийнятий writer-ом профіль вводу. Обробка вихідних дат описана нижче. Ліміти вихідного XML і публікація файла мають окремі policies. Міграція БД не потрібна.
+
+### Вихідні дати генераторів sitemap
+
+Root і multisite генератори використовують спільне строге перетворення дат документів, товарів і статей. Вони читають raw Eloquent attributes до того, як date casts/accessors можуть розібрати чи виправити збережене значення. Явний `last_modified` має пріоритет; лише null або порожній рядок вибирає `editedon`/`updated_at` ресурсу. Невалідне явне значення пропускає `lastmod` замість непомітного вибору іншої дати. Невалідні чи відсутні дати зберігають URL і коректні `changefreq`/`priority`; поточний час не підставляється, генерація продовжується.
+
+Підтримуються додатні native Unix seconds або їхні точні decimal strings (UTC, до кінця року9999), protocol date/timestamp text із профілю вище, точні SQL `YYYY-MM-DD HH:MM:SS[.fraction]` з1–6 дробовими цифрами й native DateTime/Carbon objects. Unix0 вважається незаданою датою CMS; negative, signed, padded, floating або scientific numeric values відхиляються. Відносні фрази, неможливі й нульові дати, calendar/time rollovers, malformed text, arrays, booleans та довільні objects відхиляються без stringification. Вихідні objects не змінюються. Protocol text зберігає написання; native/SQL fractional seconds зберігають значення без незначущих кінцевих нулів.
+
+SQL timestamps без timezone використовують поточний PHP default timezone, як і попередній Carbon-контекст хоста. Validator не змінює timezone й не додає setting. Неіснуючий чи неоднозначний локальний SQL-час на переході timezone пропускається без нормалізації чи вгадування. Text із явним offset і native DateTime objects уже визначають момент і зберігають власний offset. Offsets із секундами, offsets поза±14:00 і роки поза0001–9999 не представляються цим protocol profile і пропускаються. Відповідність timezone БД/сесії та коректність імпортованих даних потребують deployment-перевірки; уже нормалізоване збережене значення не відновлює початковий некоректний ввід. Новий `SitemapDate.php` потрібний разом із controller та оновленим `SitemapXml.php`; міграцій, нових залежностей чи публікації assets немає.
 
 
 

@@ -1,6 +1,6 @@
 <?php namespace Seiger\sSeo\Controllers;
 
-use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Model;
 use EvolutionCMS\Models\EventLog;
 use EvolutionCMS\Models\SiteContent;
 use EvolutionCMS\Models\SystemSetting;
@@ -40,6 +40,7 @@ use Seiger\sSeo\Support\ResourceSeoAccess;
 use Seiger\sSeo\Support\Sitemaper;
 use Seiger\sSeo\Support\SitemapReadException;
 use Seiger\sSeo\Support\SitemapXml;
+use Seiger\sSeo\Support\SitemapDate;
 use Seiger\sSeo\Support\SitemapFileWriter;
 use Seiger\sSeo\Support\SitemapWriteException;
 use Seiger\sSeo\Support\SitemapGeneration;
@@ -1013,6 +1014,8 @@ class sSeoController
      *
      * Register before resource reads. Only the latest admitted attempt can publish;
      * a failed newer attempt preserves published XML without reviving older work.
+     * Source dates are strictly validated from raw attributes; bad dates omit only
+     * lastmod and never invent a current date or discard the resource URL.
      *
      * @return void After publication or a nonfatal superseded skip; queries are not a transaction.
      * @throws InvalidArgumentException On an invalid configured destination.
@@ -1056,7 +1059,7 @@ class sSeoController
                     $loc = $siteUrl . str_replace($baseUrl, '', url($resource->id));
                 }
 
-                $lastmod = $resource->last_modified ? Carbon::parse($resource->last_modified)->toAtomString() : Carbon::parse($resource->editedon)->toAtomString();
+                $lastmod = $this->sitemapLastmod($resource, 'editedon');
                 $changefreq = $resource->changefreq ?? 'always';
                 $priority = $resource->priority ?? '0.5';
                 $urls[$loc] = compact('loc', 'lastmod', 'changefreq', 'priority');
@@ -1086,7 +1089,7 @@ class sSeoController
 
                     $productLink = (string)($product->link ?? '');
                     $loc = $this->sitemapLoc($siteUrl, $productLink);
-                    $lastmod = $product->last_modified ? Carbon::parse($product->last_modified)->toAtomString() : Carbon::parse($product->updated_at)->toAtomString();
+                    $lastmod = $this->sitemapLastmod($product, 'updated_at');
                     $changefreq = $product->changefreq ?? 'always';
                     $priority = $product->priority ?? '0.5';
                     $urls[$loc] = compact('loc', 'lastmod', 'changefreq', 'priority');
@@ -1117,7 +1120,7 @@ class sSeoController
 
                     $publicationLink = (string)($publication->link ?? '');
                     $loc = $this->sitemapLoc($siteUrl, $publicationLink);
-                    $lastmod = $publication->last_modified ? Carbon::parse($publication->last_modified)->toAtomString() : Carbon::parse($publication->updated_at)->toAtomString();
+                    $lastmod = $this->sitemapLastmod($publication, 'updated_at');
                     $changefreq = $publication->changefreq ?? 'always';
                     $priority = $publication->priority ?? '0.5';
                     $urls[$loc] = compact('loc', 'lastmod', 'changefreq', 'priority');
@@ -1143,6 +1146,7 @@ class sSeoController
      * - Destination validation precedes resource queries; checked publication failures propagate.
      * - Registration precedes payload reads; refreshed site metadata must retain the same target.
      * - A newer registration permanently supersedes this attempt even if that newer run fails.
+     * - Raw source dates use strict validation; invalid lastmod leaves the URL intact.
      *
      * @param int $root The root ID for the specific multisite. If no multisite is found, it defaults to `0`.
      * @return void After publication or a nonfatal superseded skip.
@@ -1216,7 +1220,7 @@ class sSeoController
                     $loc = $siteUrl . str_replace($baseUrl, '', url($resource->id));
                 }
 
-                $lastmod = $resource->last_modified ? Carbon::parse($resource->last_modified)->toAtomString() : Carbon::parse($resource->editedon)->toAtomString();
+                $lastmod = $this->sitemapLastmod($resource, 'editedon');
                 $changefreq = $resource->changefreq ?? 'always';
                 $priority = $resource->priority ?? '0.5';
                 $urls[$loc] = compact('loc', 'lastmod', 'changefreq', 'priority');
@@ -1247,7 +1251,7 @@ class sSeoController
                     }
 
                     $loc = $this->sitemapLoc($siteUrl, (string)$product->link);
-                    $lastmod = $product->last_modified ? Carbon::parse($product->last_modified)->toAtomString() : Carbon::parse($product->updated_at)->toAtomString();
+                    $lastmod = $this->sitemapLastmod($product, 'updated_at');
                     $changefreq = $product->changefreq ?? 'always';
                     $priority = $product->priority ?? '0.5';
                     $urls[$loc] = compact('loc', 'lastmod', 'changefreq', 'priority');
@@ -1276,7 +1280,7 @@ class sSeoController
                     }
 
                     $loc = $this->sitemapLoc($siteUrl, (string)$publication->link);
-                    $lastmod = $publication->last_modified ? Carbon::parse($publication->last_modified)->toAtomString() : Carbon::parse($publication->updated_at)->toAtomString();
+                    $lastmod = $this->sitemapLastmod($publication, 'updated_at');
                     $changefreq = $publication->changefreq ?? 'always';
                     $priority = $publication->priority ?? '0.5';
                     $urls[$loc] = compact('loc', 'lastmod', 'changefreq', 'priority');
@@ -1285,6 +1289,20 @@ class sSeoController
         }
 
         $this->writeSitemapGeneration($generation, array_values($urls));
+    }
+
+    /**
+     * Read raw date attributes before Eloquent can parse or repair a stored date.
+     *
+     * @param object $resource Eloquent resource model or a plain public-field row.
+     * @param string $fallback Server-selected editedon/updated_at attribute name.
+     * @return string|null Valid modification date; null omits metadata only.
+     * @since 1.4.0
+     */
+    protected function sitemapLastmod(object $resource, string $fallback): ?string
+    {
+        $attributes = $resource instanceof Model ? $resource->getAttributes() : get_object_vars($resource);
+        return SitemapDate::select($attributes['last_modified'] ?? null, $attributes[$fallback] ?? null);
     }
 
     /**
