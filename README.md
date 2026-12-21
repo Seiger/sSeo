@@ -69,6 +69,19 @@ Localized documentation lives in `docs/`:
 
 Each language contains a user guide and a developer guide for the evo-ui + Livewire manager module.
 
+## Testing
+
+Run from a source checkout with PHP 8.4+, PDO SQLite and Composer.
+
+```console
+composer install
+composer test
+```
+
+The package checks its manager views and runs PHPUnit against local dependencies. The integration tests register the routes and run the migration and rollback in memory. No Evolution CMS site or external database is required.
+
+CI also runs PHPUnit on PHP 8.4, 8.5 and 8.6 with the Evolution 3.5.12 and 3.6.x dependency profiles. To use a prepared core with Evo UI 1.3 and Livewire, set `PACKAGE_AUTOLOAD` to its absolute `core/vendor/autoload.php` path and run PHPUnit 11.5 with `-c phpunit.xml.dist`. CI uses the standalone PHPUnit PHAR to keep the two dependency trees separate.
+
 ## Install by artisan package installer
 
 Go to You /core/ folder:

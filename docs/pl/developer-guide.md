@@ -125,24 +125,19 @@ Robots i sitemap to runtime files. Logika zapisu musi byc chroniona:
 
 ## Testy
 
-Smoke check:
+Uruchom polecenia w katalogu głównym pakietu. Potrzebujesz programu Composer i PHP w wersji 8.4 lub nowszej z rozszerzeniem PDO SQLite.
 
 ```console
-php scripts/demo-smoke.php
+composer install
+composer test
 ```
 
-Pelny unit suite:
+Testy sprawdzają interfejs menedżera, rejestrują trasy pakietu i wykonują migrację w obu kierunkach w bazie SQLite w pamięci. Nie wymagają instalacji witryny ani istniejącej bazy danych.
+
+### Tylko testy integracyjne
 
 ```console
-/Users/dmi3yy/PhpstormProjects/Extras/sArticles/demo/core/vendor/bin/phpunit \
-  --configuration /Users/dmi3yy/PhpstormProjects/Extras/sArticles/demo/core/phpunit.xml \
-  /Users/dmi3yy/PhpstormProjects/Extras/sSeo/tests/Unit
-```
-
-PHP syntax checks:
-
-```console
-find config src lang plugins scripts tests -name "*.php" -print0 | xargs -0 -n1 php -l
+php vendor/bin/phpunit --testsuite Integration
 ```
 
 ## Zasady rozwoju

@@ -4,40 +4,10 @@
 declare(strict_types=1);
 
 $root = dirname(__DIR__);
-$extrasRoot = dirname($root);
-$demoCore = getenv('SSEO_DEMO_CORE') ?: $extrasRoot . '/sArticles/demo/core';
-$database = $demoCore . '/database/database.sqlite';
 
 $checks = [];
 
 try {
-    assertFile($demoCore . '/custom/composer.json', 'demo custom composer.json exists');
-    assertFile($demoCore . '/vendor/composer/installed.json', 'demo installed package metadata exists');
-    assertFile($database, 'demo SQLite database exists');
-
-    $customComposer = readJson($demoCore . '/custom/composer.json');
-    $checks[] = ['custom composer requires seiger/sseo', isset($customComposer['require']['seiger/sseo'])];
-    $checks[] = ['custom composer has sSeo path repository', hasPathRepository($customComposer, '../../../../sSeo')];
-
-    $installed = readJson($demoCore . '/vendor/composer/installed.json');
-    $sseoPackage = installedPackage($installed, 'seiger/sseo');
-    $checks[] = ['installed metadata contains seiger/sseo', $sseoPackage !== null];
-    $checks[] = ['installed seiger/sseo comes from path repository', str_contains((string) dataGet($sseoPackage, 'dist.url', ''), '../../../../sSeo')];
-    $checks[] = ['installed seiger/sseo registers service provider', in_array('Seiger\\sSeo\\sSeoServiceProvider', dataGet($sseoPackage, 'extra.laravel.providers', []), true)];
-
-    $routeList = run($demoCore, [PHP_BINARY, 'artisan', 'route:list']);
-    foreach (['sSeo.module', 'sSeo.dashboard', 'sSeo.redirects', 'sSeo.templates', 'sSeo.robots', 'sSeo.analytics', 'sSeo.configure', 'sSeo.modulesave'] as $routeName) {
-        $checks[] = ['route is registered: ' . $routeName, str_contains($routeList, $routeName)];
-    }
-
-    $migrationStatus = run($demoCore, [PHP_BINARY, 'artisan', 'migrate:status']);
-    $checks[] = ['sSeo migration has run', str_contains($migrationStatus, '2024_11_18_094556_create_s_seo_table') && str_contains($migrationStatus, 'Ran')];
-
-    $pdo = new PDO('sqlite:' . $database);
-    foreach (['s_seo', 's_redirects'] as $table) {
-        $checks[] = ['database table exists: ' . $table, tableExists($pdo, 'evo_' . $table) || tableExists($pdo, $table)];
-    }
-
     foreach ([
         '/config/module/tabs.php',
         '/config/redirects/table.php',
@@ -132,7 +102,7 @@ try {
     $checks[] = ['legacy redirects row partial is removed', !is_file($root . '/views/partials/redirects/tableRow.blade.php')];
     $checks[] = ['sSeo manager module stylesheet source is removed', !is_file($root . '/css/module.css')];
 } catch (Throwable $exception) {
-    fwrite(STDERR, 'sSeo demo smoke failed: ' . $exception->getMessage() . PHP_EOL);
+    fwrite(STDERR, 'sSeo package smoke failed: ' . $exception->getMessage() . PHP_EOL);
     exit(1);
 }
 
@@ -146,7 +116,7 @@ if ($failed !== []) {
     exit(1);
 }
 
-echo 'sSeo demo smoke OK' . PHP_EOL;
+echo 'sSeo package smoke OK' . PHP_EOL;
 
 function assertFile(string $path, string $label): void
 {
@@ -155,95 +125,9 @@ function assertFile(string $path, string $label): void
     }
 }
 
-function readJson(string $path): array
-{
-    $json = json_decode((string) file_get_contents($path), true);
-
-    if (!is_array($json)) {
-        throw new RuntimeException('Invalid JSON: ' . $path);
-    }
-
-    return $json;
-}
-
 function readText(string $path): string
 {
     assertFile($path, 'file exists');
 
     return (string) file_get_contents($path);
-}
-
-function hasPathRepository(array $composer, string $url): bool
-{
-    foreach (($composer['repositories'] ?? []) as $repository) {
-        if (($repository['type'] ?? '') === 'path' && ($repository['url'] ?? '') === $url) {
-            return true;
-        }
-    }
-
-    return false;
-}
-
-function installedPackage(array $installed, string $name): ?array
-{
-    foreach (($installed['packages'] ?? $installed) as $package) {
-        if (($package['name'] ?? '') === $name) {
-            return $package;
-        }
-    }
-
-    return null;
-}
-
-function dataGet(?array $array, string $path, mixed $default = null): mixed
-{
-    if ($array === null) {
-        return $default;
-    }
-
-    $value = $array;
-    foreach (explode('.', $path) as $segment) {
-        if (!is_array($value) || !array_key_exists($segment, $value)) {
-            return $default;
-        }
-
-        $value = $value[$segment];
-    }
-
-    return $value;
-}
-
-function run(string $cwd, array $command): string
-{
-    $escaped = implode(' ', array_map('escapeshellarg', $command));
-    $descriptorSpec = [
-        1 => ['pipe', 'w'],
-        2 => ['pipe', 'w'],
-    ];
-
-    $process = proc_open($escaped, $descriptorSpec, $pipes, $cwd);
-
-    if (!is_resource($process)) {
-        throw new RuntimeException('Cannot start command: ' . $escaped);
-    }
-
-    $stdout = stream_get_contents($pipes[1]) ?: '';
-    $stderr = stream_get_contents($pipes[2]) ?: '';
-    fclose($pipes[1]);
-    fclose($pipes[2]);
-
-    $code = proc_close($process);
-    if ($code !== 0) {
-        throw new RuntimeException(trim($stderr . PHP_EOL . $stdout));
-    }
-
-    return $stdout;
-}
-
-function tableExists(PDO $pdo, string $table): bool
-{
-    $statement = $pdo->prepare("select name from sqlite_master where type = 'table' and name = :table");
-    $statement->execute(['table' => $table]);
-
-    return (bool) $statement->fetchColumn();
 }

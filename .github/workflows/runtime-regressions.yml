@@ -1,0 +1,77 @@
+name: Runtime regressions
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  standalone:
+    name: Package without a site
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: mbstring, dom, xml, xmlreader, sqlite3, pdo_sqlite, zip
+          coverage: none
+          tools: composer:2.11.4
+      - run: composer validate --strict
+      - run: composer install --no-interaction --no-progress --prefer-dist
+      - run: composer test
+      - run: php scripts/docs-check.php
+      - run: find config database lang plugins scripts src tests -name '*.php' -print0 | xargs -0 php -l
+
+  runtime:
+    name: PHP ${{ matrix.php }} / Evolution ${{ matrix.core.name }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.4', '8.5', '8.6']
+        core:
+          - name: '3.5.12'
+            ref: '500d221e4f9a0a565043a08299270f95af4358f7'
+          - name: '3.6.x'
+            ref: '961b716ab56eb1c16b8884e5521182e657761ca1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: evolution-cms/evolution
+          ref: ${{ matrix.core.ref }}
+          path: .test-core
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: mbstring, dom, xml, xmlreader, sqlite3, pdo_sqlite, gd, intl, zip
+          coverage: none
+          tools: composer:2.11.4
+      - name: Prepare the Evolution dependency profile
+        working-directory: .test-core/core
+        run: |
+          if [ '${{ matrix.core.name }}' = '3.5.12' ]; then
+            # This core predates bundled Evo UI. Keep the other locked packages in place.
+            composer require --no-update --no-plugins --no-scripts --no-interaction 'evolution-cms/evo-ui:^1.3'
+            composer update evolution-cms/evo-ui nesbot/carbon --with=nesbot/carbon:3.15.2 --minimal-changes --no-dev --no-plugins --no-scripts --no-interaction --no-progress --prefer-dist
+            php functions/patch-illuminate.php
+          else
+            composer install --no-dev --no-plugins --no-scripts --no-interaction --no-progress --prefer-dist
+          fi
+          composer check-platform-reqs --no-dev
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: mbstring, dom, xml, xmlreader, sqlite3, pdo_sqlite, gd, intl, zip
+          coverage: none
+          tools: phpunit:11.5.58
+      - name: Test this checkout with the core dependencies
+        env:
+          PACKAGE_AUTOLOAD: ${{ github.workspace }}/.test-core/core/vendor/autoload.php
+        run: php -d error_reporting=-1 "$(command -v phpunit)" --configuration phpunit.xml.dist --do-not-cache-result

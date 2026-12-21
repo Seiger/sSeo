@@ -125,24 +125,19 @@ Robots and sitemap files are runtime files. Keep write logic guarded:
 
 ## Testing
 
-Run the package smoke check:
+From the package root, use PHP 8.4 or later with PDO SQLite and Composer.
 
 ```console
-php scripts/demo-smoke.php
+composer install
+composer test
 ```
 
-Run the full unit suite from the package root:
+The suite checks the manager UI, registers the package routes and runs the migration in both directions using an in-memory SQLite database. No site or existing database is required.
+
+### Integration tests only
 
 ```console
-/Users/dmi3yy/PhpstormProjects/Extras/sArticles/demo/core/vendor/bin/phpunit \
-  --configuration /Users/dmi3yy/PhpstormProjects/Extras/sArticles/demo/core/phpunit.xml \
-  /Users/dmi3yy/PhpstormProjects/Extras/sSeo/tests/Unit
-```
-
-Run PHP syntax checks for changed PHP files:
-
-```console
-find config src lang plugins scripts tests -name "*.php" -print0 | xargs -0 -n1 php -l
+php vendor/bin/phpunit --testsuite Integration
 ```
 
 ## Development Rules

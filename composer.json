@@ -23,10 +23,20 @@
     "evolution-cms/evolution": "^3.5",
     "evolution-cms/evo-ui": "^1.3"
   },
+  "require-dev": {
+    "ext-pdo_sqlite": "*",
+    "illuminate/database": "^12.0 || ^13.0",
+    "illuminate/events": "^12.0 || ^13.0",
+    "illuminate/routing": "^12.0 || ^13.0",
+    "phpunit/phpunit": "^11.5"
+  },
   "autoload": {
     "psr-4": {
       "Seiger\\sSeo\\": "src/"
     }
+  },
+  "autoload-dev": {
+    "classmap": ["tests/"]
   },
   "extra": {
     "laravel": {
@@ -45,18 +55,24 @@
       "/.git/*",
       "/.github/*",
       "/.idea/*",
+      "/tests",
+      "/tests/**",
+      "phpunit.xml.dist",
       "README.md",
       "LICENSE"
     ]
   },
   "scripts": {
-    "test": "../sArticles/demo/core/vendor/bin/phpunit --configuration ../sArticles/demo/core/phpunit.xml tests/Unit",
+    "test": [
+      "@php scripts/package-smoke.php",
+      "@php vendor/bin/phpunit --configuration phpunit.xml.dist"
+    ],
     "post-autoload-dump": [],
     "post-install-cmd": [
-      "@php artisan sseo:publish"
+      "@php -r \"if (is_file('artisan')) { require 'artisan'; }\" -- sseo:publish"
     ],
     "post-update-cmd": [
-      "@php artisan sseo:publish"
+      "@php -r \"if (is_file('artisan')) { require 'artisan'; }\" -- sseo:publish"
     ]
   }
 }

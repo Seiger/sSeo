@@ -6,6 +6,7 @@ use PHPUnit\Framework\TestCase;
 use Seiger\sSeo\Controllers\sSeoController;
 use Seiger\sSeo\Livewire\RobotsEditor;
 
+/** Exercise the manager save paths in isolation from an installed site. */
 final class EvoUiRegressionFlowsContractTest extends TestCase
 {
     private string $root;
@@ -15,11 +16,11 @@ final class EvoUiRegressionFlowsContractTest extends TestCase
         $this->root = dirname(__DIR__, 2);
     }
 
+    /** Inspect the serialized settings without replacing a site configuration file. */
     public function test_settings_dump_preserves_scalar_array_and_boolean_types(): void
     {
         $controller = new sSeoController();
         $method = new ReflectionMethod($controller, 'dumpSettingsPhp');
-        $method->setAccessible(true);
 
         $php = $method->invoke($controller, [
             'meta_tags_mode' => 'replace',
@@ -42,6 +43,7 @@ final class EvoUiRegressionFlowsContractTest extends TestCase
         $this->assertStringContainsString('"strict" => true', $php);
     }
 
+    /** Write only beneath a fresh temporary directory and remove the fixture afterwards. */
     public function test_robots_editor_writes_only_when_target_directory_is_writable(): void
     {
         $tmp = sys_get_temp_dir() . '/sseo-robots-' . bin2hex(random_bytes(4));
@@ -50,7 +52,6 @@ final class EvoUiRegressionFlowsContractTest extends TestCase
         try {
             $editor = new RobotsEditor();
             $method = new ReflectionMethod($editor, 'writeFile');
-            $method->setAccessible(true);
 
             $this->assertTrue($method->invoke($editor, $target, "User-agent: *\nAllow: /\n"));
             $this->assertFileExists($target);

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use PHPUnit\Framework\TestCase;
 
+/** Verify the package metadata and manager registrations used by Evolution CMS. */
 final class ProviderWiringContractTest extends TestCase
 {
     private string $root;
@@ -13,11 +14,12 @@ final class ProviderWiringContractTest extends TestCase
         $this->root = dirname(__DIR__, 2);
     }
 
-    public function test_composer_declares_evo_ui_dependency_before_manager_rewrite(): void
+    /** Keep the minimum Evo UI version and the provider discovery keys in sync with the module. */
+    public function test_composer_declares_evo_ui_and_provider_metadata(): void
     {
         $composer = $this->readJson('composer.json');
 
-        $this->assertSame('^1.0', $composer['require']['evolution-cms/evo-ui'] ?? null);
+        $this->assertSame('^1.3', $composer['require']['evolution-cms/evo-ui'] ?? null);
         $this->assertContains('Seiger\\sSeo\\sSeoServiceProvider', $composer['extra']['laravel']['providers'] ?? []);
         $this->assertSame('Seiger\\sSeo\\Facades\\sSeo', $composer['extra']['laravel']['aliases']['sSeo'] ?? null);
     }

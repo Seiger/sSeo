@@ -125,24 +125,19 @@ Robots und Sitemap sind runtime files. Schreiblogik muss geschuetzt bleiben:
 
 ## Tests
 
-Smoke check:
+Führe die Befehle im Stammverzeichnis des Pakets aus. Du brauchst Composer und PHP ab Version 8.4 mit PDO SQLite.
 
 ```console
-php scripts/demo-smoke.php
+composer install
+composer test
 ```
 
-Komplette Unit-Suite:
+Die Tests prüfen die Manager-Oberfläche, registrieren die Routen des Pakets und führen die Migration in einer SQLite-Datenbank im Arbeitsspeicher aus und wieder zurück. Eine Website oder eine bestehende Datenbank ist dafür nicht erforderlich.
+
+### Nur Integrationstests
 
 ```console
-/Users/dmi3yy/PhpstormProjects/Extras/sArticles/demo/core/vendor/bin/phpunit \
-  --configuration /Users/dmi3yy/PhpstormProjects/Extras/sArticles/demo/core/phpunit.xml \
-  /Users/dmi3yy/PhpstormProjects/Extras/sSeo/tests/Unit
-```
-
-PHP syntax checks:
-
-```console
-find config src lang plugins scripts tests -name "*.php" -print0 | xargs -0 -n1 php -l
+php vendor/bin/phpunit --testsuite Integration
 ```
 
 ## Entwicklungsregeln

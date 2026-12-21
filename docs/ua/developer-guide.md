@@ -125,24 +125,19 @@ Robots і sitemap - це runtime files. Логіку запису треба т�
 
 ## Тести
 
-Smoke check пакета:
+Запусти команди з кореня пакета. Потрібні Composer і PHP 8.4 або новіша версія з розширенням PDO SQLite.
 
 ```console
-php scripts/demo-smoke.php
+composer install
+composer test
 ```
 
-Повний unit suite з кореня пакета:
+Тести перевіряють інтерфейс менеджера, реєструють маршрути пакета й виконують міграцію в обох напрямках у базі SQLite в пам’яті. Окремий сайт і наявна база даних не потрібні.
+
+### Лише інтеграційні тести
 
 ```console
-/Users/dmi3yy/PhpstormProjects/Extras/sArticles/demo/core/vendor/bin/phpunit \
-  --configuration /Users/dmi3yy/PhpstormProjects/Extras/sArticles/demo/core/phpunit.xml \
-  /Users/dmi3yy/PhpstormProjects/Extras/sSeo/tests/Unit
-```
-
-PHP syntax checks для змінених PHP файлів:
-
-```console
-find config src lang plugins scripts tests -name "*.php" -print0 | xargs -0 -n1 php -l
+php vendor/bin/phpunit --testsuite Integration
 ```
 
 ## Правила розробки

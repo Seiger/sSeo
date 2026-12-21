@@ -5,6 +5,7 @@ declare(strict_types=1);
 use PHPUnit\Framework\TestCase;
 use Seiger\sSeo\Livewire\ModulePanel;
 
+/** Cover navigation and rendering of the Livewire panel without booting a manager session. */
 final class ModulePanelContractTest extends TestCase
 {
     public function test_it_normalizes_active_tab_and_maps_navigation_to_wire_actions(): void
@@ -113,10 +114,10 @@ final class ModulePanelContractTest extends TestCase
         ];
     }
 
+    /** Read a derived panel value without changing method visibility or component state. */
     private function callProtected(object $object, string $method): mixed
     {
         $reflection = new ReflectionMethod($object, $method);
-        $reflection->setAccessible(true);
 
         return $reflection->invoke($object);
     }
