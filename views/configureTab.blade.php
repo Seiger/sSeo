@@ -6,6 +6,7 @@
 @endsection
 @section('content')
     <form id="form" name="form" method="post" enctype="multipart/form-data" action="{{sSeo::route('sSeo.uconfigure')}}" onsubmit="documentDirty=false;">@csrf
+        @include('sSeo::settingsFormState')
         @if(!is_writable(EVO_CORE_PATH . 'custom/config/seiger/settings/sSeo.php'))
             <div class="s-alert s-alert--danger">
                 <i data-lucide="alert-triangle" class="s-alert--icon-danger"></i>
@@ -31,7 +32,7 @@
                                 @lang('sSeo::global.paginates_get')
                             </label>
                             <div class="col-span-12 sm:col-span-10">
-                                <input type="text" id="paginates_get" name="paginates_get" value="{{config('seiger.settings.sSeo.paginates_get', 'page')}}" class="w-full rounded-md border border-slate-300 darkness:border-slate-600 bg-white darkness:bg-slate-800 text-slate-800 darkness:text-white px-3 py-2 focus:ring-2 focus:ring-blue-500" onchange="documentDirty=true;">
+                                <input type="text" id="paginates_get" name="paginates_get" value="{{$settingsForm['input']['paginates_get']}}" class="w-full rounded-md border border-slate-300 darkness:border-slate-600 bg-white darkness:bg-slate-800 text-slate-800 darkness:text-white px-3 py-2 focus:ring-2 focus:ring-blue-500" onchange="documentDirty=true;">
                                 <p class="text-xs text-slate-500 darkness:text-slate-400 mt-1">@lang('sSeo::global.paginates_get_help')</p>
                             </div>
                         </div>
@@ -40,7 +41,7 @@
                                 @lang('sSeo::global.noindex_get')
                             </label>
                             <div class="col-span-12 sm:col-span-10">
-                                <input type="text" id="noindex_get" name="noindex_get" value="{{implode(',', config('seiger.settings.sSeo.noindex_get', []))}}" class="w-full rounded-md border border-slate-300 darkness:border-slate-600 bg-white darkness:bg-slate-800 text-slate-800 darkness:text-white px-3 py-2 focus:ring-2 focus:ring-blue-500" onchange="documentDirty=true;">
+                                <input type="text" id="noindex_get" name="noindex_get" value="{{$settingsForm['input']['noindex_get']}}" class="w-full rounded-md border border-slate-300 darkness:border-slate-600 bg-white darkness:bg-slate-800 text-slate-800 darkness:text-white px-3 py-2 focus:ring-2 focus:ring-blue-500" onchange="documentDirty=true;">
                                 <p class="text-xs text-slate-500 darkness:text-slate-400 mt-1">@lang('sSeo::global.noindex_get_help')</p>
                             </div>
                         </div>
@@ -65,8 +66,8 @@
                             </label>
                             <div class="col-span-12 sm:col-span-10">
                                 <select name="meta_tags_mode" id="meta_tags_mode" class="w-full rounded-md border border-slate-300 darkness:border-slate-600 bg-white darkness:bg-slate-800 text-slate-800 darkness:text-white px-3 py-2 focus:ring-2 focus:ring-blue-500" onchange="documentDirty=true;">
-                                    <option value="replace" @if(config('seiger.settings.sSeo.meta_tags_mode', 'replace') == 'replace') selected @endif>@lang('sSeo::global.replace')</option>
-                                    <option value="fill" @if(config('seiger.settings.sSeo.meta_tags_mode', 'replace') == 'fill') selected @endif>@lang('sSeo::global.fill')</option>
+                                    <option value="replace" @if($settingsForm['input']['meta_tags_mode'] == 'replace') selected @endif>@lang('sSeo::global.replace')</option>
+                                    <option value="fill" @if($settingsForm['input']['meta_tags_mode'] == 'fill') selected @endif>@lang('sSeo::global.fill')</option>
                                 </select>
                                 <p class="text-xs text-slate-500 darkness:text-slate-400 mt-1">@lang('sSeo::global.meta_tags_mode_help')</p>
                             </div>
@@ -77,9 +78,9 @@
                             </label>
                             <div class="col-span-12 sm:col-span-10">
                                 <label class="inline-flex items-center me-5 cursor-pointer">
-                                    <input type="checkbox" class="sr-only peer" data-target="redirects_enabled" {{config('seiger.settings.sSeo.redirects_enabled', 0) == 1 ? 'checked' : '' }}>
+                                    <input type="checkbox" class="sr-only peer" data-target="redirects_enabled" {{$settingsForm['input']['redirects_enabled'] == 1 ? 'checked' : '' }}>
                                     <div class="s-toggle-slider"></div>
-                                    <input type="hidden" id="redirects_enabled" name="redirects_enabled" value="{{(int)config('seiger.settings.sSeo.redirects_enabled', 0)}}">
+                                    <input type="hidden" id="redirects_enabled" name="redirects_enabled" value="{{(int)$settingsForm['input']['redirects_enabled']}}">
                                 </label>
                                 <p class="text-xs text-slate-500 darkness:text-slate-400 mt-1">
                                     @lang('sSeo::global.redirects_enabled_help')
@@ -92,9 +93,9 @@
                             </label>
                             <div class="col-span-12 sm:col-span-10">
                                 <label class="inline-flex items-center me-5 cursor-pointer">
-                                    <input type="checkbox" class="sr-only peer" data-target="generate_sitemap" {{config('seiger.settings.sSeo.generate_sitemap', 0) == 1 ? 'checked' : '' }}>
+                                    <input type="checkbox" class="sr-only peer" data-target="generate_sitemap" {{$settingsForm['input']['generate_sitemap'] == 1 ? 'checked' : '' }}>
                                     <div class="s-toggle-slider"></div>
-                                    <input type="hidden" id="generate_sitemap" name="generate_sitemap" value="{{(int)config('seiger.settings.sSeo.generate_sitemap', 0)}}">
+                                    <input type="hidden" id="generate_sitemap" name="generate_sitemap" value="{{(int)$settingsForm['input']['generate_sitemap']}}">
                                 </label>
                                 <p class="text-xs text-slate-500 darkness:text-slate-400 mt-1">
                                     @lang('sSeo::global.generate_sitemap_help')
@@ -107,7 +108,7 @@
                                     @lang('sSeo::global.product_attribute_aliases')
                                 </label>
                                 <div class="col-span-12 sm:col-span-10">
-                                    <input type="text" id="product_attribute_aliases" name="product_attribute_aliases" value="{{implode(', ', config('seiger.settings.sSeo.product_attribute_aliases', []))}}" class="w-full rounded-md border border-slate-300 darkness:border-slate-600 bg-white darkness:bg-slate-800 text-slate-800 darkness:text-white px-3 py-2 focus:ring-2 focus:ring-blue-500" onchange="documentDirty=true;">
+                                    <input type="text" id="product_attribute_aliases" name="product_attribute_aliases" value="{{$settingsForm['input']['product_attribute_aliases']}}" class="w-full rounded-md border border-slate-300 darkness:border-slate-600 bg-white darkness:bg-slate-800 text-slate-800 darkness:text-white px-3 py-2 focus:ring-2 focus:ring-blue-500" onchange="documentDirty=true;">
                                     <p class="text-xs text-slate-500 darkness:text-slate-400 mt-1">@lang('sSeo::global.product_attribute_aliases_help')</p>
                                 </div>
                             </div>
@@ -144,9 +145,9 @@
                             </label>
                             <div class="col-span-12 sm:col-span-10">
                                 <select name="manage_www" id="manage_www" class="w-full rounded-md border border-slate-300 darkness:border-slate-600 bg-white darkness:bg-slate-800 text-slate-800 darkness:text-white px-3 py-2 focus:ring-2 focus:ring-blue-500" onchange="documentDirty=true;">
-                                    <option value="0" @if(config('seiger.settings.sSeo.manage_www', 0) == 0) selected @endif>@lang('sSeo::global.ignore')</option>
-                                    <option value="1" @if(config('seiger.settings.sSeo.manage_www', 0) == 1) selected @endif>@lang('sSeo::global.without_www')</option>
-                                    <option value="2" @if(config('seiger.settings.sSeo.manage_www', 0) == 2) selected @endif>@lang('sSeo::global.using_www')</option>
+                                    <option value="0" @if($settingsForm['input']['manage_www'] == 0) selected @endif>@lang('sSeo::global.ignore')</option>
+                                    <option value="1" @if($settingsForm['input']['manage_www'] == 1) selected @endif>@lang('sSeo::global.without_www')</option>
+                                    <option value="2" @if($settingsForm['input']['manage_www'] == 2) selected @endif>@lang('sSeo::global.using_www')</option>
                                 </select>
                                 <p class="text-xs text-slate-500 darkness:text-slate-400 mt-1">@lang('sSeo::global.manage_www_help')</p>
                             </div>

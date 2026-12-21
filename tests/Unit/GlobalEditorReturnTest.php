@@ -103,6 +103,9 @@ class GlobalEditorReturnTest extends TestCase
             'robots', 'llms' => [$editor => $scenario === 'invalid' ? '' : 'saved file'],
         };
         $payload['_token'] = 'fixture-current-token';
+        if (in_array($editor, ['configure', 'analytics'], true)) {
+            $payload['_sseo_settings_versions'] = \Seiger\sSeo\Support\SettingsFormState::capture($editor, require $this->configPath, require dirname(__DIR__, 2) . '/config/sSeoSettings.php', array_values(array_diff(array_keys($payload), ['_token'])))['versions'];
+        }
         if (in_array($editor, ['robots', 'llms'], true)) {
             $payload['_sseo_versions'] = [$editor => (new \Seiger\sSeo\Support\SeoTextFileWriter())
                 ->snapshot(EVO_BASE_PATH, $editor . '.txt', null, EVO_BASE_PATH)['version']];
@@ -148,7 +151,8 @@ class GlobalEditorReturnTest extends TestCase
         self::assertSame('sSeo::global.' . $message, $store->get($channel));
         self::assertSame($scenario === 'invalid' && $editor === 'analytics' ? ['_old_input', 'error'] : [$channel], $store->get('_flash.new'));
         if ($scenario === 'invalid' && $editor === 'analytics') {
-            $expectedInput = $payload; unset($expectedInput['_token']);
+            $expectedInput = $payload; unset($expectedInput['_token'], $expectedInput['_sseo_settings_versions']);
+            $expectedInput = ['sseo_settings_draft' => ['analytics' => $expectedInput]];
             self::assertSame($expectedInput, $store->getOldInput());
             self::assertSame(['_old_input', 'error'], $store->get('_flash.new'));
         }

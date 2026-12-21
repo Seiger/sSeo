@@ -38,6 +38,7 @@ class SettingsControllerAccessTest extends TestCase
     protected function setUp(): void
     {
         $this->previous = [Context::$core, Context::$request, Transport::$settings, Transport::$flash, Transport::$diagnostics];
+        Context::$request = Request::create('/sseo/configure', 'GET');
         Transport::$settings = [];
         Transport::$flash = [];
         Transport::$diagnostics = [];
@@ -75,9 +76,10 @@ class SettingsControllerAccessTest extends TestCase
         Context::$request = Request::create('/sseo/configure', 'POST', [
             'meta_tags_mode' => ['invalid'], 'gtm_container_id' => ['invalid'],
         ]);
-        $controller = $this->getMockBuilder(sSeoController::class)->onlyMethods(['view', 'saveSettings'])->getMock();
+        $controller = $this->getMockBuilder(sSeoController::class)->onlyMethods(['view', 'saveSettings', 'settingsSnapshot'])->getMock();
         $controller->expects(self::never())->method('view');
         $controller->expects(self::never())->method('saveSettings');
+        $controller->expects(self::never())->method('settingsSnapshot');
         foreach (['configure', 'analytics', 'updateConfigure', 'updateAnalytics'] as $method) {
             try {
                 $controller->{$method}();
@@ -127,11 +129,13 @@ class SettingsControllerAccessTest extends TestCase
         );
         $core->expects(self::never())->method('clearCache');
         Context::$core = $core;
+        Context::$request = Request::create('/sseo/configure', 'GET');
         Transport::$settings = [
             'seiger.settings.sSeo.gtm_container_id' => 'GTM-ABC123',
             'seiger.settings.sSeo.ga4_measurement_id' => 'G-ABC123',
         ];
-        $controller = $this->getMockBuilder(sSeoController::class)->onlyMethods(['view'])->getMock();
+        $controller = $this->getMockBuilder(sSeoController::class)->onlyMethods(['view', 'settingsSnapshot'])->getMock();
+        $controller->method('settingsSnapshot')->willReturn(['gtm_container_id' => 'GTM-ABC123', 'ga4_measurement_id' => 'G-ABC123']);
         $controller->method('view')->willReturnCallback(static fn(string $view, array $data): array => [$view, $data]);
         [$view, $data] = $controller->configure();
         self::assertSame('configureTab', $view);
@@ -173,6 +177,7 @@ class SettingsControllerAccessTest extends TestCase
             $initial = [
                 'redirect_trusted_origins' => ['https://example.test'],
                 'template_snippet_allowlist' => ['SeoTitle'], 'custom_marker' => '$literal',
+                'redirects_enabled' => 0, 'generate_sitemap' => 0,
             ];
             file_put_contents($path, '<?php return ' . var_export($initial, true) . ';');
             $core = $this->core(true, 42, ['access_permissions', 'sseo.manage_settings']);
@@ -182,17 +187,19 @@ class SettingsControllerAccessTest extends TestCase
             $core->expects(self::once())->method('clearCache')->with('full')->willReturnCallback(
                 static function () use ($path, $initial, $expectedUpdates): void {
                     $saved = require $path;
-                    foreach ($initial + $expectedUpdates as $key => $value) {
+                    foreach (array_replace($initial, $expectedUpdates) as $key => $value) {
                         self::assertSame($value, $saved[$key]);
                     }
                 }
             );
             Context::$core = $core;
+            $editor = $method === 'updateConfigure' ? 'configure' : 'analytics';
+            $payload['_sseo_settings_versions'] = \Seiger\sSeo\Support\SettingsFormState::capture($editor, require $path, require dirname(__DIR__, 2) . '/config/sSeoSettings.php', array_keys($expectedUpdates))['versions'];
             Context::$request = Request::create('/sseo/configure', 'POST', $payload);
             (new sSeoController())->{$method}();
             $saved = require $path;
             self::assertCount(count($initial + $expectedUpdates), $saved);
-            foreach ($initial + $expectedUpdates as $key => $value) { self::assertSame($value, $saved[$key]); }
+            foreach (array_replace($initial, $expectedUpdates) as $key => $value) { self::assertSame($value, $saved[$key]); }
             self::assertSame(['success' => 'sSeo::global.success_updated'], Transport::$flash);
         } finally {
             if (is_file($path)) { unlink($path); }
@@ -259,6 +266,8 @@ class SettingsControllerAccessTest extends TestCase
             );
             $core->expects(self::never())->method('clearCache');
             Context::$core = $core;
+            $editor = $method === 'updateConfigure' ? 'configure' : 'analytics';
+            $payload['_sseo_settings_versions'] = \Seiger\sSeo\Support\SettingsFormState::capture($editor, require $path, require dirname(__DIR__, 2) . '/config/sSeoSettings.php', array_keys($expectedUpdates))['versions'];
             Context::$request = Request::create('/sseo/configure', 'POST', $payload);
             $controller = $this->getMockBuilder(sSeoController::class)->onlyMethods(['settingsWriter'])->getMock();
             $controller->method('settingsWriter')->willReturn(new class extends SettingsFileWriter {

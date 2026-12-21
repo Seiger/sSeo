@@ -71,7 +71,7 @@ class ManagerReturnLifecycleTest extends TestCase
         self::assertSame([], $result['flash_new']);
         if ($source === 'analytics-invalid') {
             self::assertSame('sSeo::global.analytics_invalid_ids', $result['error']);
-            self::assertSame('invalid-id', $result['old_input']['gtm_container_id']);
+            self::assertSame('invalid-id', $result['old_input']['sseo_settings_draft']['analytics']['gtm_container_id']);
             self::assertSame(['_old_input', 'error'], $result['flash_old']);
         } else {
             self::assertSame('editor saved', $result['success']);

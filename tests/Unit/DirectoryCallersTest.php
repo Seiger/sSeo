@@ -108,7 +108,7 @@ class DirectoryCallersTest extends TestCase
         if ($scenario !== 'sitemap') {
             self::assertSame(['success' => 'sSeo::global.success_updated'], Context::$flash);
         }
-        if ($scenario === 'config') { self::assertSame(['paginates_get' => 'page'], require $file); }
+        if ($scenario === 'config') { self::assertSame(['paginates_get' => 'PageFixture'], require $file); }
         elseif ($scenario === 'sitemap') { self::assertStringContainsString('<urlset ', file_get_contents($file)); }
         else { self::assertSame($scenario . ' body', file_get_contents($file)); }
     }
@@ -220,6 +220,10 @@ class DirectoryCallersTest extends TestCase
      */
     private function invoke(string $scenario, object $controller): void
     {
+        if ($scenario === 'config') {
+            Context::$request->request->set('paginates_get', 'PageFixture');
+            Context::$request->request->set('_sseo_settings_versions', \Seiger\sSeo\Support\SettingsFormState::capture('configure', [], require dirname(__DIR__, 2) . '/config/sSeoSettings.php', ['paginates_get'])['versions']);
+        }
         if (in_array($scenario, ['robots', 'llms'], true)) {
             try {
                 $version = (new \Seiger\sSeo\Support\SeoTextFileWriter())->snapshot(EVO_STORAGE_PATH, $scenario . '.txt', 'alpha', EVO_BASE_PATH)['version'];
@@ -232,7 +236,7 @@ class DirectoryCallersTest extends TestCase
             'robots' => $controller->updateRobots(),
             'llms' => $controller->updateLlms(),
             'sitemap' => $controller->generateMultisiteSitemap(42),
-            'config' => (new ReflectionMethod($controller, 'saveSettings'))->invoke($controller, ['paginates_get' => 'page']),
+            'config' => (new ReflectionMethod($controller, 'saveSettings'))->invoke($controller, ['paginates_get' => 'PageFixture']),
         };
         if ($scenario !== 'sitemap') {
             self::assertSame('/sseo/' . ($scenario === 'config' ? 'configure' : $scenario), Context::$navigation['path']);

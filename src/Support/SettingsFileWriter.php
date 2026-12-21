@@ -18,12 +18,22 @@ use Throwable;
  */
 class SettingsFileWriter
 {
+    /** Read a fresh trusted config without requiring write permission or creating directories/sidecars. @since 1.4.0 */
+    public function snapshot(string $path): array
+    {
+        try {
+            if (str_contains($path, '://')) { throw new RuntimeException('Settings must use a local path.'); }
+            $this->assertRegularFile($path); $this->assertRegularFile($path . '.lock');
+            return is_file($path) ? $this->read($path) : [];
+        } catch (Throwable $exception) { throw new SettingsWriteException('Cannot read settings snapshot.', 0, $exception); }
+    }
+
     /**
      * Render against the latest configuration while holding the stable exclusive lock.
      *
      * Missing configurations start with an empty array. Malformed/non-array files
-     * fail closed. Same-key concurrent edits use the last serialized update; this
-     * is not stale-form conflict detection. Temporary resources are always released,
+     * fail closed. The render callback may reject stale keys before staging;
+     * unconditional callers retain serialized merge semantics. Temporary resources are released,
      * but the sidecar must remain on disk so waiters keep using the same inode.
      *
      * @param string $path Local configuration in a writable or creatable directory.
@@ -112,6 +122,7 @@ class SettingsFileWriter
                 error_log('sSeo settings published; opcode invalidation failed: ' . $exception->getMessage());
             }
         } catch (Throwable $exception) {
+            if ($exception instanceof SettingsConflictException) { throw $exception; }
             throw new SettingsWriteException('Cannot save sSeo settings.', 0, $exception);
         } finally {
             // Closing the persistent lock releases it, including on exceptions.

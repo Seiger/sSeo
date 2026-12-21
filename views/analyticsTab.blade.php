@@ -6,6 +6,7 @@
 @endsection
 @section('content')
     <form id="form" name="form" method="post" enctype="multipart/form-data" action="{{sSeo::route('sSeo.uanalytics')}}" onsubmit="documentDirty=false;">@csrf
+        @include('sSeo::settingsFormState')
         @php($settingsFilePath = (EVO_CORE_PATH . 'custom/config/seiger/settings/sSeo.php'))
         @if((file_exists($settingsFilePath) && !is_writable($settingsFilePath)) || (is_dir(dirname($settingsFilePath)) && !is_writable(dirname($settingsFilePath))))
             <div class="s-alert s-alert--danger">
@@ -37,7 +38,7 @@
                                         @lang('sSeo::global.gtm_container_id')
                                     </label>
                                     <div class="col-span-12 sm:col-span-10">
-                                        <input type="text" id="{{$key}}_gtm_container_id" name="{{$key}}_gtm_container_id" value="{{old($key.'_gtm_container_id', ($gtmBySite[$key] ?? ''))}}" class="w-full rounded-md border border-slate-300 darkness:border-slate-600 bg-white darkness:bg-slate-800 text-slate-800 darkness:text-white px-3 py-2 focus:ring-2 focus:ring-blue-500" onchange="documentDirty=true;">
+                                        <input type="text" id="{{$key}}_gtm_container_id" name="{{$key}}_gtm_container_id" value="{{$settingsForm['input'][$key.'_gtm_container_id']}}" class="w-full rounded-md border border-slate-300 darkness:border-slate-600 bg-white darkness:bg-slate-800 text-slate-800 darkness:text-white px-3 py-2 focus:ring-2 focus:ring-blue-500" onchange="documentDirty=true;">
                                         <p class="text-xs text-slate-500 darkness:text-slate-400 mt-1">@lang('sSeo::global.gtm_container_id_help')</p>
                                         <p class="text-xs text-slate-500 darkness:text-slate-400 mt-1">
                                             @lang('sSeo::global.analytics_active_gtm'): <b>{{implode(', ', ($gtmActiveBySite[$key] ?? [])) ?: __('sSeo::global.none')}}</b>
@@ -50,7 +51,7 @@
                                         @lang('sSeo::global.ga4_measurement_id')
                                     </label>
                                     <div class="col-span-12 sm:col-span-10">
-                                        <input type="text" id="{{$key}}_ga4_measurement_id" name="{{$key}}_ga4_measurement_id" value="{{old($key.'_ga4_measurement_id', ($ga4BySite[$key] ?? ''))}}" class="w-full rounded-md border border-slate-300 darkness:border-slate-600 bg-white darkness:bg-slate-800 text-slate-800 darkness:text-white px-3 py-2 focus:ring-2 focus:ring-blue-500" onchange="documentDirty=true;">
+                                        <input type="text" id="{{$key}}_ga4_measurement_id" name="{{$key}}_ga4_measurement_id" value="{{$settingsForm['input'][$key.'_ga4_measurement_id']}}" class="w-full rounded-md border border-slate-300 darkness:border-slate-600 bg-white darkness:bg-slate-800 text-slate-800 darkness:text-white px-3 py-2 focus:ring-2 focus:ring-blue-500" onchange="documentDirty=true;">
                                         <p class="text-xs text-slate-500 darkness:text-slate-400 mt-1">@lang('sSeo::global.ga4_measurement_id_help')</p>
                                         <p class="text-xs text-slate-500 darkness:text-slate-400 mt-1">
                                             @lang('sSeo::global.analytics_active_ga4'): <b>{{implode(', ', ($ga4ActiveBySite[$key] ?? [])) ?: __('sSeo::global.none')}}</b>
@@ -79,7 +80,7 @@
                                     @lang('sSeo::global.gtm_container_id')
                                 </label>
                                 <div class="col-span-12 sm:col-span-10">
-                                    <input type="text" id="gtm_container_id" name="gtm_container_id" value="{{old('gtm_container_id', ($gtmBySite['single'] ?? config('seiger.settings.sSeo.gtm_container_id', '')))}}" class="w-full rounded-md border border-slate-300 darkness:border-slate-600 bg-white darkness:bg-slate-800 text-slate-800 darkness:text-white px-3 py-2 focus:ring-2 focus:ring-blue-500" onchange="documentDirty=true;">
+                                    <input type="text" id="gtm_container_id" name="gtm_container_id" value="{{$settingsForm['input']['gtm_container_id']}}" class="w-full rounded-md border border-slate-300 darkness:border-slate-600 bg-white darkness:bg-slate-800 text-slate-800 darkness:text-white px-3 py-2 focus:ring-2 focus:ring-blue-500" onchange="documentDirty=true;">
                                     <p class="text-xs text-slate-500 darkness:text-slate-400 mt-1">@lang('sSeo::global.gtm_container_id_help')</p>
                                     <p class="text-xs text-slate-500 darkness:text-slate-400 mt-1">
                                         @lang('sSeo::global.analytics_active_gtm'): <b>{{implode(', ', ($gtmActiveBySite['single'] ?? [])) ?: __('sSeo::global.none')}}</b>
@@ -92,7 +93,7 @@
                                     @lang('sSeo::global.ga4_measurement_id')
                                 </label>
                                 <div class="col-span-12 sm:col-span-10">
-                                    <input type="text" id="ga4_measurement_id" name="ga4_measurement_id" value="{{old('ga4_measurement_id', ($ga4BySite['single'] ?? config('seiger.settings.sSeo.ga4_measurement_id', '')))}}" class="w-full rounded-md border border-slate-300 darkness:border-slate-600 bg-white darkness:bg-slate-800 text-slate-800 darkness:text-white px-3 py-2 focus:ring-2 focus:ring-blue-500" onchange="documentDirty=true;">
+                                    <input type="text" id="ga4_measurement_id" name="ga4_measurement_id" value="{{$settingsForm['input']['ga4_measurement_id']}}" class="w-full rounded-md border border-slate-300 darkness:border-slate-600 bg-white darkness:bg-slate-800 text-slate-800 darkness:text-white px-3 py-2 focus:ring-2 focus:ring-blue-500" onchange="documentDirty=true;">
                                     <p class="text-xs text-slate-500 darkness:text-slate-400 mt-1">@lang('sSeo::global.ga4_measurement_id_help')</p>
                                     <p class="text-xs text-slate-500 darkness:text-slate-400 mt-1">
                                         @lang('sSeo::global.analytics_active_ga4'): <b>{{implode(', ', ($ga4ActiveBySite['single'] ?? [])) ?: __('sSeo::global.none')}}</b>

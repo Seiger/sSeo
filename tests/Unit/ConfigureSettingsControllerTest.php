@@ -145,12 +145,12 @@ class ConfigureSettingsControllerTest extends TestCase
             self::assertSame([], Transport::$flash); self::assertSame([], Transport::$diagnostics);
             self::assertSame([], glob($directory . '/.sSeo.php.*.tmp'));
 
-            Context::$request = Request::create('/sseo/configure?manage_www=0', 'POST', ['paginates_get' => 'NewPage']);
+            Context::$request = Request::create('/sseo/configure?manage_www=0', 'POST', ['paginates_get' => 'NewPage', '_sseo_settings_versions' => \Seiger\sSeo\Support\SettingsFormState::capture('configure', $initial, require dirname(__DIR__, 2) . '/config/sSeoSettings.php', ['paginates_get'])['versions']]);
             (new sSeoController())->updateConfigure();
             self::assertSame(array_replace($initial, ['paginates_get' => 'NewPage']), require $path);
             self::assertSame(['success' => 'sSeo::global.success_updated'], Transport::$flash);
 
-            Context::$request = Request::create('/sseo/configure', 'POST', ['noindex_get' => '', 'product_attribute_aliases' => ' , ']);
+            Context::$request = Request::create('/sseo/configure', 'POST', ['noindex_get' => '', 'product_attribute_aliases' => ' , ', '_sseo_settings_versions' => \Seiger\sSeo\Support\SettingsFormState::capture('configure', require $path, require dirname(__DIR__, 2) . '/config/sSeoSettings.php', ['noindex_get', 'product_attribute_aliases'])['versions']]);
             (new sSeoController())->updateConfigure();
             self::assertSame(array_replace($initial, ['paginates_get' => 'NewPage', 'noindex_get' => [], 'product_attribute_aliases' => []]), require $path);
             self::assertSame([], Transport::$diagnostics);

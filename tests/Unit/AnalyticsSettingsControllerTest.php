@@ -101,7 +101,7 @@ class AnalyticsSettingsControllerTest extends TestCase
         self::assertSame(303, $response->getStatusCode()); self::assertSame('/sseo/analytics', $response->getTargetUrl());
         self::assertStringContainsString('no-store', $response->headers->get('Cache-Control'));
         self::assertSame('sSeo::global.analytics_invalid_ids', $this->store->get('error'));
-        self::assertSame($body, $this->store->getOldInput());
+        self::assertSame(['sseo_settings_draft' => ['analytics' => $body]], $this->store->getOldInput());
         self::assertSame(['_old_input', 'error'], $this->store->get('_flash.new'));
     }
 
@@ -172,11 +172,11 @@ class AnalyticsSettingsControllerTest extends TestCase
             self::assertFileDoesNotExist($file . '.lock');
             $this->request([$gtm => 'GTM-A', $ga4 => '0']); $this->controller($sites)->updateAnalytics();
             self::assertSame($bytes, file_get_contents($file)); self::assertFileDoesNotExist($file . '.lock');
-            $this->request([$gtm => 'gtm-a, GTM-A']); $this->controller($sites)->updateAnalytics();
+            $this->request([$gtm => 'gtm-a, GTM-A', '_sseo_settings_versions' => \Seiger\sSeo\Support\SettingsFormState::capture('analytics', require $file, require dirname(__DIR__, 2) . '/config/sSeoSettings.php', [$gtm])['versions']]); $this->controller($sites)->updateAnalytics();
             $expected = array_replace($initial, [$gtm => 'GTM-A']); $saved = require $file;
             ksort($expected); ksort($saved); self::assertSame($expected, $saved);
             self::assertSame('sSeo::global.success_updated', $this->store->get('success'));
-            $this->request([$gtm => '']); $this->controller($sites)->updateAnalytics();
+            $this->request([$gtm => '', '_sseo_settings_versions' => \Seiger\sSeo\Support\SettingsFormState::capture('analytics', require $file, require dirname(__DIR__, 2) . '/config/sSeoSettings.php', [$gtm])['versions']]); $this->controller($sites)->updateAnalytics();
             $expected[$gtm] = ''; $saved = require $file; ksort($expected); ksort($saved); self::assertSame($expected, $saved);
             self::assertSame([], Transport::$diagnostics); self::assertSame([], glob($directory . '/.sSeo.php.*.tmp'));
         } finally {

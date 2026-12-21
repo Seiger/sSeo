@@ -25,6 +25,8 @@ use Seiger\sSeo\Support\ConfigureSettings;
 use Seiger\sSeo\Support\DirectoryPolicy;
 use Seiger\sSeo\Support\DirectoryCreationException;
 use Seiger\sSeo\Support\SettingsFileWriter;
+use Seiger\sSeo\Support\SettingsFormState;
+use Seiger\sSeo\Support\SettingsConflictException;
 use Seiger\sSeo\Support\SettingsWriteException;
 use Seiger\sSeo\Support\SeoTextFileWriter;
 use Seiger\sSeo\Support\SeoTextWriteException;
@@ -597,6 +599,7 @@ class sSeoController
      *
      * Direct callers receive the same guard as routes; denied access performs no
      * rendering or configuration reads beyond authentication/permission lookup.
+     * Authorized forms bind normalized displayed values to fresh per-key file state.
      *
      * @return mixed The configuration editor view.
      * @throws AccessDeniedHttpException Without manager settings access.
@@ -610,6 +613,7 @@ class sSeoController
             'tabIcon' => '<i data-lucide="settings" class="w-6 h-6 text-blue-400 drop-shadow-[0_0_6px_#3b82f6]"></i>',
             'tabName' => __('sSeo::global.configure'),
         ];
+        $data['settingsForm'] = $this->settingsForm('configure');
         return $this->view('configureTab', $data);
     }
 
@@ -617,6 +621,8 @@ class sSeoController
      * Authorize global analytics access before reading site registrations or tracking IDs.
      *
      * The permission covers analytics for every site; it is independent of PRO.
+     * Form values and versions share a fresh file snapshot; badges show saved IDs,
+     * while scoped conflict/validation drafts only refill editable inputs.
      *
      * @return mixed Analytics editor with registered-site tracking values.
      * @throws AccessDeniedHttpException Without manager settings access.
@@ -637,31 +643,20 @@ class sSeoController
         }
         $data['sites'] = $sites;
 
-        $gtmBySite = [];
-        $ga4BySite = [];
-        $gtmActiveBySite = [];
-        $ga4ActiveBySite = [];
-
-        if (evo()->getConfig('check_sMultisite', false) && !$sites->isEmpty()) {
-            foreach ($sites as $site) {
-                $siteKey = (string)$site->key;
-                if ($siteKey === '') continue;
-
-                $gtmRaw = (string)config('seiger.settings.sSeo.' . $siteKey . '_gtm_container_id', '');
-                $ga4Raw = (string)config('seiger.settings.sSeo.' . $siteKey . '_ga4_measurement_id', '');
-
-                $gtmBySite[$siteKey] = $gtmRaw;
-                $ga4BySite[$siteKey] = $ga4Raw;
-                $gtmActiveBySite[$siteKey] = AnalyticsIdParser::parseGtmIds($gtmRaw);
-                $ga4ActiveBySite[$siteKey] = AnalyticsIdParser::parseGa4Ids($ga4Raw);
-            }
-        } else {
-            $gtmRaw = (string)config('seiger.settings.sSeo.gtm_container_id', '');
-            $ga4Raw = (string)config('seiger.settings.sSeo.ga4_measurement_id', '');
-            $gtmBySite['single'] = $gtmRaw;
-            $ga4BySite['single'] = $ga4Raw;
-            $gtmActiveBySite['single'] = AnalyticsIdParser::parseGtmIds($gtmRaw);
-            $ga4ActiveBySite['single'] = AnalyticsIdParser::parseGa4Ids($ga4Raw);
+        $keys = [];
+        foreach ($sites as $site) { $keys[] = $site->key ?? null; }
+        $data['settingsForm'] = $this->settingsForm('analytics', $keys);
+        $saved = $data['settingsForm']['current'];
+        $gtmBySite = $ga4BySite = $gtmActiveBySite = $ga4ActiveBySite = [];
+        foreach ($keys === [] ? [null] : $keys as $siteKey) {
+            $prefix = $siteKey === null ? '' : $siteKey . '_';
+            $slot = $siteKey ?? 'single';
+            $gtmRaw = $saved[$prefix . 'gtm_container_id'];
+            $ga4Raw = $saved[$prefix . 'ga4_measurement_id'];
+            $gtmBySite[$slot] = $gtmRaw;
+            $ga4BySite[$slot] = $ga4Raw;
+            $gtmActiveBySite[$slot] = AnalyticsIdParser::parseGtmIds($gtmRaw);
+            $ga4ActiveBySite[$slot] = AnalyticsIdParser::parseGa4Ids($ga4Raw);
         }
 
         $data['gtmBySite'] = $gtmBySite;
@@ -689,7 +684,7 @@ class sSeoController
         if (!SeoSettingsAccess::allows(evo())) {
             throw new AccessDeniedHttpException();
         }
-        try { $updates = ConfigureSettings::validate(request()->post()); }
+        try { $updates = ConfigureSettings::validate($this->settingsPost()); }
         catch (InvalidArgumentException $exception) {
             throw new UnprocessableEntityHttpException(__('sSeo::global.settings_invalid_input'), $exception);
         }
@@ -701,7 +696,7 @@ class sSeoController
      *
      * Allowlisted POST strings are prepared before ID parsing or config writing.
      * Registered sites determine field names; partial updates retain omitted IDs.
-     * Invalid ID text returns the existing form error with POST-only old input;
+     * Invalid ID text returns the existing form error with scoped POST-only drafts;
      * malformed fields/types return 422. This global capability adds no site ACL.
      *
      * @return RedirectResponse 303 to analytics GET, preserving validation input and flashes.
@@ -713,13 +708,13 @@ class sSeoController
         if (!SeoSettingsAccess::allows(evo())) {
             throw new AccessDeniedHttpException();
         }
-        try { $prepared = AnalyticsSettings::validate(request()->post(), $this->analyticsSiteKeys()); }
+        try { $prepared = AnalyticsSettings::validate($this->settingsPost(), $this->analyticsSiteKeys()); }
         catch (InvalidArgumentException $exception) {
             throw new UnprocessableEntityHttpException(__('sSeo::global.analytics_invalid_input'), $exception);
         }
         if ($prepared['invalid'] !== []) {
             return $this->editorRedirect('sSeo.analytics')
-                ->withInput($prepared['input'])
+                ->withInput(['sseo_settings_draft' => ['analytics' => SettingsFormState::draft('analytics', $prepared['input'], request()->post('_sseo_settings_versions'))]])
                 ->with('error', __('sSeo::global.analytics_invalid_ids', ['ids' => implode(', ', $prepared['invalid'])]));
         }
         return $this->saveSettings($prepared['updates'], 'sSeo.analytics');
@@ -746,8 +741,10 @@ class sSeoController
      * Publish a complete configuration after a serialized read/merge/write transaction.
      *
      * The writer re-reads under its persistent sidecar lock, preserving unrelated
-     * concurrent and server-owned keys. Cache invalidation and success follow only
-     * a successful replacement; filesystem/read failures return a fixed error.
+     * concurrent and server-owned keys. Only normalized user changes are compared
+     * with their rendered baseline under the lock; any conflict rejects the entire save.
+     * Scoped drafts retain intended edits while untouched fields refresh. Cache
+     * invalidation follows only a successful replacement; filesystem/read failures return a fixed error.
      *
      * @param array<string, mixed> $updates Authorized, mapped editor fields only.
      * @param string $returnRoute Server-selected configure/analytics GET name.
@@ -756,19 +753,54 @@ class sSeoController
     protected function saveSettings(array $updates, string $returnRoute = 'sSeo.configure')
     {
         $response = $this->editorRedirect($returnRoute);
-        $path = EVO_CORE_PATH . self::SETTINGS_FILE;
-
+        $editor = $returnRoute === 'sSeo.analytics' ? 'analytics' : 'configure';
+        $versions = request()->post('_sseo_settings_versions');
         try {
-            $this->settingsWriter()->update($path, function (array $current) use ($updates): string {
-                return $this->dumpSettingsPhp($this->orderSettings(array_merge($current, $updates)));
+            $changed = SettingsFormState::changes($editor, $updates, $versions);
+            // An unchanged form has no filesystem, lock or cache side effects.
+            if ($changed === []) { return $response->with('success', __('sSeo::global.success_updated')); }
+            $this->settingsWriter()->update(EVO_CORE_PATH . self::SETTINGS_FILE, function (array $current) use ($changed, $editor, $versions): string {
+                SettingsFormState::check($editor, $current, $changed, $versions);
+                return $this->dumpSettingsPhp($this->orderSettings(array_merge($current, $changed)));
             }, evo()->getConfig('new_folder_permissions', '0755'));
+        } catch (SettingsConflictException) {
+            $input = array_intersect_key($this->settingsPost(), $updates);
+            return $response->withInput(['sseo_settings_draft' => [$editor => SettingsFormState::draft($editor, $input, $versions)]])
+                ->with('error', __('sSeo::global.settings_conflict'));
         } catch (SettingsWriteException $exception) {
             error_log('sSeo settings save failed: ' . ($exception->getPrevious() ?? $exception)->getMessage());
             return $response->with('error', __('sSeo::global.settings_save_failed'));
         }
-
         evo()->clearCache('full');
         return $response->with('success', __('sSeo::global.success_updated'));
+    }
+
+    /** Remove only concurrency metadata; ordinary unknown POST fields still fail strict validation. @since 1.4.0 */
+    protected function settingsPost(): array
+    {
+        $input = request()->post();
+        unset($input['_sseo_settings_versions']);
+        return $input;
+    }
+
+    /** Read one fresh config snapshot, never the request's potentially stale config cache. @since 1.4.0 */
+    protected function settingsSnapshot(): array
+    {
+        return $this->settingsWriter()->snapshot(EVO_CORE_PATH . self::SETTINGS_FILE);
+    }
+
+    /** Bind editable values/versions to the same snapshot; restore only this editor's intended changes. @since 1.4.0 */
+    protected function settingsForm(string $editor, array $sites = []): array
+    {
+        try {
+            $snapshot = SettingsFormState::capture($editor, $this->settingsSnapshot(),
+                require dirname(__DIR__, 2) . '/config/sSeoSettings.php', SettingsFormState::fields($editor, $sites));
+            $draft = request()->hasSession() ? request()->session()->getOldInput('sseo_settings_draft.' . $editor) : null;
+            return SettingsFormState::restore($editor, $snapshot, $draft);
+        } catch (SettingsWriteException|InvalidArgumentException $exception) {
+            error_log('sSeo settings snapshot failed: ' . $exception->getMessage());
+            throw new UnprocessableEntityHttpException(__('sSeo::global.settings_read_failed'), $exception);
+        }
     }
 
     /**
