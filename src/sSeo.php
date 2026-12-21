@@ -12,6 +12,8 @@ use Seiger\sMultisite\Models\sMultisite;
 use Seiger\sSeo\Controllers\sSeoController;
 use Seiger\sSeo\Models\sSeoModel;
 use Seiger\sSeo\Support\AnalyticsIdParser;
+use Seiger\sSeo\Support\CanonicalUrl;
+use Seiger\sSeo\Support\TrustedOrigin;
 use Seiger\sSeo\Support\FastTagParser;
 use Seiger\sSeo\Support\MetaBuilder;
 use View;
@@ -27,91 +29,86 @@ class sSeo
     private $document;
 
     /**
-     * Check and generate the canonical URL for the current page.
+     * Resolve canonical metadata without trusting request-derived site_url or mutating it.
      *
-     * Paginated pages receive a self-referencing canonical URL, while unrelated
-     * query parameters are excluded from the canonical URL.
+     * Explicit SEO/document/TV canonicals may use any valid HTTP(S) origin. Other
+     * links and pagination use a registered site origin. Unknown frontend hosts
+     * or missing registrations omit automatic/relative canonicals. Path/query case
+     * remains data; HTML escaping belongs to MetaBuilder after this method.
      *
      * @since 1.3.1 Paginated pages use self-referencing canonical URLs without unrelated query parameters.
-     * @return string The canonical URL for the current page.
+     * @return string Absolute canonical, or empty when no trusted valid result exists.
      */
     public function checkCanonical(): string
     {
         $document = $this->getDocument();
-        $canonical = trim($document['canonical_url'] ?? '');
-
-        // canonical
-        if (isset(evo()->documentObject['canonical']) && empty($canonical)) {
-            if (is_scalar(evo()->documentObject['canonical']) && evo()->documentObject['canonical'] != '') {
-                $canonical = strtolower(evo()->documentObject['canonical']);
-            } elseif (is_array(evo()->documentObject['canonical']) && isset(evo()->documentObject['canonical'][1]) && evo()->documentObject['canonical'][1] != 'default') {
-                $canonical = strtolower(evo()->documentObject['canonical'][1]);
+        $request = request();
+        $pageName = config('seiger.settings.sSeo.paginates_get', 'page');
+        if (!is_string($pageName) || $pageName === '' || preg_match('/[\x00-\x20\x7f]/', $pageName)) {
+            $pageName = 'page';
+        }
+        $queryPagination = array_key_exists($pageName, $request->query());
+        $pathPagination = in_array($pageName, $request->segments(), true);
+        $explicit = null;
+        foreach ([$document['canonical_url'] ?? null, evo()->documentObject['canonical'] ?? null,
+            evo()->documentObject['tv_canonical'] ?? null] as $index => $candidate) {
+            if ($index > 0 && is_array($candidate)) {
+                $candidate = ($candidate[1] ?? 'default') === 'default' ? null : $candidate[1];
+            }
+            if (CanonicalUrl::reference($candidate) !== null) {
+                $explicit = $candidate;
+                break;
             }
         }
-
-        // tv_canonical
-        if (isset(evo()->documentObject['tv_canonical']) && empty($canonical)) {
-            if (is_scalar(evo()->documentObject['tv_canonical']) && evo()->documentObject['tv_canonical'] != '') {
-                $canonical = strtolower(evo()->documentObject['tv_canonical']);
-            } elseif (is_array(evo()->documentObject['tv_canonical']) && isset(evo()->documentObject['tv_canonical'][1]) && evo()->documentObject['tv_canonical'][1] != 'default') {
-                $canonical = strtolower(evo()->documentObject['tv_canonical'][1]);
+        if (!$queryPagination && !$pathPagination && $explicit !== null) {
+            $absolute = CanonicalUrl::resolve($explicit, null, '/', true);
+            if ($absolute !== null) {
+                return $absolute;
             }
         }
-
-        // For Product or any custom type document
-        if (isset(evo()->documentObject['link']) && empty($canonical)) {
-            $canonical = evo()->documentObject['link'];
-        }
-
-        // Pagination
-        $paginatesGet = config('seiger.settings.sSeo.paginates_get', 'page');
-        $requestGet = request()->except('q');
-        $hasQueryPagination = array_key_exists($paginatesGet, $requestGet);
-        $hasPathPagination = in_array($paginatesGet, request()->segments(), true);
-
-        if ($hasPathPagination) {
-            $canonical = request()->getPathInfo();
-        } elseif (empty($canonical) || $hasQueryPagination) {
-            $canonical = UrlProcessor::makeUrl((int)$document['id']);
-
-            if ($hasQueryPagination) {
-                $page = filter_var(
-                    request()->query($paginatesGet),
-                    FILTER_VALIDATE_INT,
-                    ['options' => ['min_range' => 1]]
-                );
-
-                if ($page !== false && $page > 1) {
-                    $canonical .= (str_contains($canonical, '?') ? '&' : '?')
-                        . http_build_query([$paginatesGet => $page]);
-                }
+        $backend = evo()->isBackend();
+        $generated = $explicit === null || $queryPagination || $pathPagination || $backend
+            ? UrlProcessor::makeUrl((int)($document['id'] ?? 0)) : '';
+        $origins = TrustedOrigin::configured(evo()->getConfig(...), config('seiger.settings.sSeo.redirect_trusted_origins', []));
+        $origin = CanonicalUrl::ownOrigin($request, $origins, (int)config('seiger.settings.sSeo.manage_www', 0), $backend, $generated);
+        $base = defined('EVO_BASE_URL') ? EVO_BASE_URL : evo()->getConfig('base_url', '/');
+        if ($pathPagination) {
+            $value = $request->getPathInfo();
+            if (is_string($base) && $base !== '/' && !str_starts_with($value, $base) && $value !== rtrim($base, '/')) {
+                $value = rtrim($base, '/') . '/' . ltrim($value, '/');
             }
-        }
-
-        if (evo()->isBackend() && str_starts_with($canonical, 'http')) {
-            $canonical = explode('/', $canonical);
-
-            evo()->setConfig('site_url', implode('/', [$canonical[0], $canonical[1], $canonical[2]]) . '/');
-
-            unset($canonical[0], $canonical[1], $canonical[2]);
-            $canonical = '/' . implode('/', $canonical);
-        }
-
-        if (evo()->getConfig('check_sLang', false)) {
-            if (
-                evo()->getConfig('lang') != 'base' &&
-                (evo()->getConfig('lang') != sLang::langDefault() || evo()->getConfig('s_lang_default_show', 0) == 1)
-            ) {
-                $canonical = str_replace('/' . evo()->getConfig('lang', '') . '/', '/', $canonical);
-                $canonical = '/' . evo()->getConfig('lang', '') . '/' . ltrim($canonical, '/');
+        } elseif ($queryPagination) {
+            $value = $generated;
+            $rawPage = $request->query($pageName);
+            $page = is_int($rawPage) || is_string($rawPage)
+                ? filter_var($rawPage, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) : false;
+            if ($page !== false && $page > 1) {
+                $value .= (str_contains($value, '?') ? '&' : '?') . http_build_query([$pageName => $page]);
             }
+        } elseif ($explicit !== null) {
+            return CanonicalUrl::resolve($explicit, $origin, $base, true) ?? '';
+        } else {
+            $link = evo()->documentObject['link'] ?? null;
+            $value = CanonicalUrl::reference($link) !== null ? $link : $generated;
         }
+        $canonical = CanonicalUrl::resolve($value, $origin, $base, false);
+        return $canonical === null ? '' : CanonicalUrl::language($canonical, $origin, $base, $this->canonicalLanguage());
+    }
 
-        if (str_starts_with($canonical, '/')) {
-            $canonical = evo()->getConfig('site_url', '') . ltrim($canonical, '/');
+    /**
+     * Select the visible automatic language prefix without altering explicit targets.
+     *
+     * @return string|null Current visible frontend language, otherwise no prefix.
+     * @since 1.4.0
+     */
+    protected function canonicalLanguage(): ?string
+    {
+        $language = evo()->getConfig('lang', 'base');
+        if (!evo()->getConfig('check_sLang', false) || !is_string($language) || $language === 'base'
+            || !preg_match('/\A[a-z0-9]+(?:[-_][a-z0-9]+)*\z/i', $language)) {
+            return null;
         }
-
-        return $canonical;
+        return $language !== sLang::langDefault() || evo()->getConfig('s_lang_default_show', 0) == 1 ? $language : null;
     }
 
     /**

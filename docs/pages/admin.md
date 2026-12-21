@@ -180,7 +180,7 @@ Canonical redirects require a trusted origin. Configure canonical HTTP(S) origin
 
 A nonempty list replaces automatic sources, and its schemes select the canonical protocol. List one canonical origin per authority; paths, credentials, query strings, fragments and wildcards are rejected. The existing WWW setting permits the corresponding www/non-www spelling of each registered DNS host; it leaves IP literals unchanged. Custom ports must match; standard ports are normalized. Hostnames are case-insensitive; IDNs normalize to punycode when IDNA support is available. Trailing-dot hosts are rejected.
 
-With an empty list, sSeo uses the CMS `valid_hostnames` registration (`EVO_SITE_HOSTNAMES`) and active persisted sMultisite domains, combined with the configured `server_protocol`. It never infers trust from `site_url`, `EVO_SITE_URL` or the incoming Host. **Without registered domains, or for an unknown Host, sSeo skips canonical redirects.** Existing installations without a domain registration need to add one to retain path/WWW/protocol canonicalization. This policy does not itself reject the HTTP request or change manually saved redirects or meta canonical URLs.
+With an empty list, sSeo uses the CMS `valid_hostnames` registration (`EVO_SITE_HOSTNAMES`) and active persisted sMultisite domains, combined with the configured `server_protocol`. It never infers trust from `site_url`, `EVO_SITE_URL` or the incoming Host. **Without registered domains, or for an unknown Host, sSeo skips canonical redirects.** Existing installations without a domain registration need to add one to retain path/WWW/protocol canonicalization. The same registrations now govern automatic canonical metadata as described below. They do not themselves reject the HTTP request or change saved redirect targets.
 
 Proxy information comes from HttpFoundation's trusted proxy IPs and header mask, configured **before `OnLoadSettings`**. sSeo does not trust forwarded headers by default or change the application's proxy configuration. For TLS termination that preserves the public Host, an application bootstrap may configure:
 
@@ -197,6 +197,18 @@ Paths under `/api` and the sApi prefix (`SAPI_BASE_PATH`) are skipped. Add other
 ```php
 "redirect_skip_prefixes" => ["mcp", "webhooks"],
 ```
+
+### Canonical metadata origins
+
+Automatic canonical URLs and relative canonical fields use the same `redirect_trusted_origins` / CMS hostname and active multisite registrations as redirects. Request authority selects a registration under the existing proxy/WWW policy; it never grants trust to an unknown host or port. Without a usable registration, automatic/relative canonical output is empty and sSeo emits no canonical link. Add a registration before relying on automatic metadata. Request-derived `site_url` and `EVO_SITE_URL` are not fallback trust sources.
+
+Explicit `canonical_url`, document `canonical` and `tv_canonical` fields may intentionally point to **any valid HTTP(S) origin**, without an external allowlist or extra permission. Source priority and CMS TV tuples are supported; invalid sources are ignored. An explicit absolute target works independently of current Host/registration. It does not mutate global `site_url`, receive automatic language prefixes or get lowercased. Resource editors allowed to change these fields can therefore select an external canonical. Product/custom `link` and `UrlProcessor` output are automatic sources: they contribute path/query data, but their foreign origin is rebased onto the registered site origin.
+
+Only HTTP(S) URLs or local references are accepted. Protocol-relative URLs, credentials, unsupported schemes, raw controls/backslashes and malformed UTF-8 are ignored. Fragments are removed; normalized scheme/host/default-port spelling does not alter path/query case, percent escapes, plus signs or repeated query pairs. Root-relative paths resolve from the origin root; other relative paths use the installation base. `MetaBuilder` still HTML-escapes the result. This operation does not fetch URLs, resolve DNS, send redirects or provide full URL-content validation.
+
+Pagination remains self-referencing and overrides explicit targets: path pagination uses the current path and the installation base once; query pagination uses the generated resource URL and adds only a valid page integer greater than one. Unrelated request query fields are excluded; POST body fields do not trigger query pagination. Language prefixes apply only to automatic URLs at the installation boundary, once; inner path/query text is not rewritten. `force_lowercase` affects redirect paths, not canonical metadata.
+
+For backend multisite preview, an absolute resource URL from the owning `OnMakeDocUrl` hook may select a matching registered origin. Otherwise one unambiguous backend registration is required. With multiple registrations and no resource origin, the automatic canonical is omitted even when the manager Host is registered: that Host does not establish the resource's site. Native sMultisite/sLang production integration remains a deployment check. No global config mutation, new manager field or migration is introduced. [RFC 6596](https://www.rfc-editor.org/rfc/rfc6596) permits cross-domain canonical references; this package separates that explicit intent from automatic origin trust.
 
 ### Custom routes and case-sensitive URLs
 
@@ -220,4 +232,4 @@ The new `force_lowercase` option defaults to **false**. Mixed-case aliases such 
 "force_lowercase" => true,
 ```
 
-Only native `true` enables it; integers, strings and other values do not. Matching custom routes and explicit preserve-prefixes remain opaque even when enabled. The opt-in performs the previous path transform without checking CMS alias identity, target existence or database collation; enable it only when the site's alias policy is already lowercase. CMS routing and canonical meta generation have their own behavior and are unchanged. This option is server configuration, outside the manager configure POST fields; existing saves preserve it. No database migration is required.
+Only native `true` enables it; integers, strings and other values do not. Matching custom routes and explicit preserve-prefixes remain opaque even when enabled. The opt-in performs the previous path transform without checking CMS alias identity, target existence or database collation; enable it only when the site's alias policy is already lowercase. It does not lowercase canonical metadata; the CMS URL processor retains its own alias rules. This option is server configuration, outside the manager configure POST fields; existing saves preserve it. No database migration is required.

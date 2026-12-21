@@ -180,7 +180,7 @@ sSeo робить 301-перенаправлення на канонічну URL
 
 Непорожній список замінює автоматичні джерела, а його схеми визначають канонічний протокол. Для кожного домену з портом задай один канонічний origin; шляхи, credentials, query, fragments і wildcard відхиляються. Наявне налаштування WWW дозволяє відповідне написання зареєстрованого DNS-домену з www або без нього; IP-адреси воно не змінює. Нестандартні порти мають збігатися, стандартні нормалізуються. Регістр доменів не враховується; IDN нормалізуються до punycode за наявності IDNA. Домен із крапкою в кінці відхиляється.
 
-При порожньому списку sSeo бере реєстрацію CMS `valid_hostnames` (`EVO_SITE_HOSTNAMES`) та активні збережені домени sMultisite, поєднуючи їх із налаштованим `server_protocol`. `site_url`, `EVO_SITE_URL` і вхідний Host не визначають довіру. **Без зареєстрованих доменів або для невідомого Host sSeo пропускає канонічні redirect.** На наявних інсталяціях без такої реєстрації її потрібно додати, щоб зберегти канонізацію шляху, WWW і протоколу. Ця перевірка сама не відхиляє HTTP-запит і не змінює вручну збережені redirect або meta canonical URL.
+При порожньому списку sSeo бере реєстрацію CMS `valid_hostnames` (`EVO_SITE_HOSTNAMES`) та активні збережені домени sMultisite, поєднуючи їх із налаштованим `server_protocol`. `site_url`, `EVO_SITE_URL` і вхідний Host не визначають довіру. **Без зареєстрованих доменів або для невідомого Host sSeo пропускає канонічні redirect.** На наявних інсталяціях без такої реєстрації її потрібно додати, щоб зберегти канонізацію шляху, WWW і протоколу. Ті самі реєстрації тепер визначають довіру для автоматичних canonical metadata, як описано нижче. Вони самі не відхиляють HTTP-запит і не змінюють збережені redirect targets.
 
 Дані proxy читаються через налаштовані в HttpFoundation довірені IP та маску заголовків **до `OnLoadSettings`**. sSeo не довіряє forwarded-заголовкам за замовчуванням і не змінює proxy-конфігурацію застосунку. Для TLS termination зі збереженням публічного Host у bootstrap застосунку можна налаштувати:
 
@@ -197,6 +197,18 @@ Request::setTrustedProxies(['192.0.2.10'], Request::HEADER_X_FORWARDED_PROTO);
 ```php
 "redirect_skip_prefixes" => ["mcp", "webhooks"],
 ```
+
+### Origin canonical metadata
+
+Автоматичні canonical URL і відносні canonical-поля використовують ті самі `redirect_trusted_origins` / CMS hostname та активні multisite реєстрації, що й redirects. Запит лише вибирає реєстрацію за чинними proxy/WWW правилами; невідомий host або port не отримує довіру. Без придатної реєстрації automatic/relative canonical порожній і sSeo не виводить canonical link. Додай реєстрацію перед використанням автоматичних metadata. Request-derived `site_url` і `EVO_SITE_URL` не є fallback джерелами довіри.
+
+Явні поля `canonical_url`, document `canonical` і `tv_canonical` можуть навмисно посилатися на **будь-який коректний HTTP(S) origin**, без external allowlist чи додаткового права. Пріоритет джерел і CMS TV tuples підтримані; невалідні джерела ігноруються. Явна абсолютна адреса працює незалежно від поточного Host/реєстрації. Вона не змінює глобальний `site_url`, не отримує автоматичного мовного префікса й не переводиться в lowercase. Отже, редактор ресурсу з доступом до цих полів може вибрати зовнішній canonical. Product/custom `link` і результат `UrlProcessor` — автоматичні джерела: вони надають path/query, але їхній зовнішній origin замінюється довіреним origin сайту.
+
+Приймаються HTTP(S) URL або локальні references. Protocol-relative URL, credentials, сторонні schemes, raw controls/backslashes і невалідний UTF-8 ігноруються. Fragment відкидається; нормалізація scheme/host/default port не змінює регістр path/query, percent escapes, plus чи повторені query pairs. Root-relative шлях розв'язується від кореня origin, інший відносний — від installation base. `MetaBuilder` і надалі HTML-екранує результат. Операція не завантажує URL, не виконує DNS чи redirects і не є повною перевіркою вмісту URL.
+
+Pagination лишається self-referencing і замінює явні targets: path pagination використовує поточний шлях та installation base один раз; query pagination — generated resource URL і лише валідне ціле page більше одного. Сторонні request query fields не копіюються; POST body не вмикає query pagination. Мовний префікс застосовується лише автоматичним URL на межі installation base, один раз; внутрішні path/query не переписуються. `force_lowercase` впливає на redirect paths, а не canonical metadata.
+
+Для backend multisite preview абсолютна адреса ресурсу з owning `OnMakeDocUrl` hook може вибрати відповідний зареєстрований origin. Інакше потрібна єдина однозначна backend-реєстрація. За кількох реєстрацій без origin ресурсу automatic canonical відсутній, навіть якщо manager Host зареєстрований: цей Host не визначає сайт ресурсу. Native sMultisite/sLang production integration потребує перевірки середовища. Глобальні налаштування не змінюються, нового manager-поля чи міграції немає. [RFC 6596](https://www.rfc-editor.org/rfc/rfc6596) допускає cross-domain canonical references; пакет розділяє такий явний намір і довіру до автоматичного origin.
 
 ### Custom routes і чутливі до регістру URL
 
@@ -220,4 +232,4 @@ Prefix збігається за цілими сегментами. Запис �
 "force_lowercase" => true,
 ```
 
-Лише native `true` вмикає опцію; integers, strings та інші значення її не вмикають. Відповідні custom routes та explicit preserve-prefixes залишаються незмінними й при ввімкненій опції. Opt-in виконує попереднє перетворення path без перевірки CMS alias identity, існування цілі чи database collation; використовуй його лише за вже встановленої lowercase policy aliases сайту. Власна поведінка CMS routing і canonical meta generation не змінювалася. Це server configuration поза manager configure POST fields; наявний writer зберігає ключ. Міграція БД не потрібна.
+Лише native `true` вмикає опцію; integers, strings та інші значення її не вмикають. Відповідні custom routes та explicit preserve-prefixes залишаються незмінними й при ввімкненій опції. Opt-in виконує попереднє перетворення path без перевірки CMS alias identity, існування цілі чи database collation; використовуй його лише за вже встановленої lowercase policy aliases сайту. Вона не переводить canonical metadata у lowercase; CMS URL processor зберігає власні alias rules. Це server configuration поза manager configure POST fields; наявний writer зберігає ключ. Міграція БД не потрібна.

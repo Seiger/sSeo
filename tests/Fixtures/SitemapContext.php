@@ -19,6 +19,7 @@ namespace Seiger\sSeo\Tests\Fixtures\Sitemap {
         public static array $streams = [];
         public static bool $xmlReader = true;
         public static array $wrapperAttempts = [];
+        public static string $headMode = 'replace';
     }
 
     /**
@@ -123,7 +124,7 @@ namespace Seiger\sSeo\Tests\Fixtures\SitemapDashboard {
 
 namespace Seiger\sSeo\Support {
     /**
-     * Supply only the sitemap server policy without constructing a CMS application.
+     * Supply sitemap policy and head-rendering mode without constructing a CMS application.
      *
      * @param string $key Production configuration key.
      * @param mixed $default Unchanged default forwarded for unrelated support code.
@@ -135,6 +136,7 @@ namespace Seiger\sSeo\Support {
         return match ($key) {
             'seiger.settings.sSeo.sitemap_allowed_directories' => \Seiger\sSeo\Tests\Fixtures\Sitemap\Context::$directories,
             'seiger.settings.sSeo.sitemap_limits' => \Seiger\sSeo\Tests\Fixtures\Sitemap\Context::$limits,
+            'seiger.settings.sSeo.meta_tags_mode' => \Seiger\sSeo\Tests\Fixtures\Sitemap\Context::$headMode,
             default => \config($key, $default),
         };
     }

@@ -132,6 +132,27 @@ final class TrustedOrigin
     }
 
     /**
+     * Normalize a complete registered origin for consumers outside redirect decisions.
+     *
+     * Uses the same strict scheme/authority parser, default-port rules and optional
+     * WWW policy as resolve(). This does not authorize an unregistered request.
+     *
+     * @param mixed $value Complete HTTP(S) origin, without path/query/userinfo.
+     * @param int $www Existing package WWW setting.
+     * @return string|null Normalized origin or invalid input.
+     * @since 1.4.0
+     */
+    public static function normalize(mixed $value, int $www = 0): ?string
+    {
+        if (!in_array($www, [0, 1, 2], true) || ($origin = self::origin($value)) === null) {
+            return null;
+        }
+        $origin['host'] = self::www($origin['host'], $www);
+        $authority = self::formatAuthority($origin);
+        return self::authority($authority) === null ? null : $origin['scheme'] . '://' . $authority;
+    }
+
+    /**
      * Parse a host/port without URL parser repairs or browser-ambiguous IP forms.
      *
      * IDNs use UTS #46 when available, including Symfony's loaded IDNA polyfill.
