@@ -642,7 +642,15 @@ class sSeo
      *   their metadata like `lastmod`, `changefreq`, and `priority`.
      * - The sitemap file is saved as "sitemap.xml" in the base path of the MODX site.
      *
+     * Path, directory and checked publication errors propagate from the controller.
+     * Publication is atomic per sitemap, not a transaction with an earlier resource
+     * save; integrations must handle a failed regeneration separately.
+     *
+     * @param int $id Saved resource used to select its multisite root when enabled.
      * @return void
+     * @throws \InvalidArgumentException On an invalid sitemap destination/site key.
+     * @throws \Seiger\sSeo\Support\DirectoryCreationException On directory failure.
+     * @throws \Seiger\sSeo\Support\SitemapWriteException On checked publication failure.
      */
     public function generateSitemap(int $id = 0)
     {

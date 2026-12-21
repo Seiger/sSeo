@@ -2,260 +2,31 @@
 
 namespace Seiger\sSeo\Support;
 
-use ErrorException;
-use InvalidArgumentException;
 use RuntimeException;
 use Throwable;
 
 /**
- * Publish only robots.txt/llms.txt under explicit local CMS roots, one file at a time.
+ * Keep robots/llms content, path and exception contracts on the shared publisher.
  *
- * The live file is never truncated or unlinked. Cooperating writers share a stable
- * sidecar lock and stage in the same directory before rename. Trusted directory
- * ownership and native locking/rename semantics remain deployment requirements;
- * this is not a sandbox against hostile path replacement or a multisite transaction.
+ * The inherited transport validates UTF-8 text and trusted local roots, then
+ * performs checked per-file publication. Sitemap filenames remain unavailable.
  *
  * @since 1.4.0
  */
-class SeoTextFileWriter
+class SeoTextFileWriter extends AtomicSeoFileWriter
 {
-    /**
-     * Accept literal UTF-8 text without coercion, NUL or non-text ASCII controls.
-     *
-     * Empty content is valid here; the controller retains the root editor's
-     * nonempty rule and distinguishes explicit multisite clearing from missing fields.
-     * No syntax, newline normalization, HTML decoding or PHP evaluation occurs.
-     *
-     * @param mixed $value Submitted text.
-     * @return bool Whether the bytes can be published as plain text.
-     * @since 1.4.0
-     */
-    public static function accepts(mixed $value): bool
-    {
-        return is_string($value) && preg_match('//u', $value) === 1
-            && !preg_match('/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/', $value);
-    }
+    /** @return list<string> The two existing public text editors only. @since 1.4.0 */
+    protected function filenames(): array { return ['robots.txt', 'llms.txt']; }
 
     /**
-     * Require one portable site-directory segment, including imported legacy keys.
+     * Retain the existing manager catch/flash contract for native write failures.
      *
-     * @param mixed $key Stored sMultisite key, never coerced from another type.
-     * @return string Validated ASCII segment; Windows device names are excluded.
-     * @throws InvalidArgumentException On traversal, separators, wrappers or invalid types.
+     * @param Throwable $cause Original publication diagnostic.
+     * @return RuntimeException Text-specific exception retaining its cause.
      * @since 1.4.0
      */
-    public static function siteKey(mixed $key): string
+    protected function writeFailure(Throwable $cause): RuntimeException
     {
-        if (!is_string($key) || !preg_match('/\A[a-z0-9_-]{1,255}\z/i', $key)
-            || preg_match('/\A(?:con|prn|aux|nul|com[1-9]|lpt[1-9])\z/i', $key)) {
-            throw new InvalidArgumentException('Invalid SEO text-file site key.');
-        }
-        return $key;
-    }
-
-    /**
-     * Resolve a fixed filename without creating directories or opening file content.
-     *
-     * Configured root symlinks define a trusted canonical anchor. Site directories,
-     * destination files and lock files cannot be symlinks or special files. Missing
-     * roots resolve from their nearest existing directory for later policy creation.
-     *
-     * @param mixed $root Explicit EVO_BASE_PATH or EVO_STORAGE_PATH.
-     * @param string $filename Exactly robots.txt or llms.txt.
-     * @param mixed $siteKey Null for the root editor; otherwise a stored site segment.
-     * @return string Local destination below the canonical trusted root.
-     * @throws InvalidArgumentException On unsafe path syntax or link/special-file targets.
-     * @throws DirectoryCreationException On an obstructed root/site directory.
-     * @since 1.4.0
-     */
-    public function destination(mixed $root, string $filename, mixed $siteKey = null): string
-    {
-        if (!in_array($filename, ['robots.txt', 'llms.txt'], true)) {
-            throw new InvalidArgumentException('Unsupported SEO text filename.');
-        }
-        $root = $this->canonicalRoot($root);
-        $directory = rtrim($root, '/\\');
-        if ($siteKey !== null) {
-            $directory .= DIRECTORY_SEPARATOR . self::siteKey($siteKey);
-            clearstatcache(true, $directory);
-            if (is_link($directory)) {
-                throw new InvalidArgumentException('SEO site directory cannot be a link.');
-            }
-            if (file_exists($directory) && !is_dir($directory)) {
-                throw new DirectoryCreationException('SEO site directory is obstructed.');
-            }
-            if (is_dir($directory) && !$this->contained((string)realpath($directory), $root)) {
-                throw new InvalidArgumentException('SEO site directory leaves its root.');
-            }
-        }
-        $path = $directory . DIRECTORY_SEPARATOR . $filename;
-        $this->regular($path);
-        $this->regular($path . '.lock');
-        return $path;
-    }
-
-    /**
-     * Stage a complete text file and replace the destination only after checked I/O.
-     *
-     * Short writes are retried; false/zero write, flush, sync, mode, close or rename
-     * failures leave the old destination intact. No copy/unlink replacement fallback
-     * is permitted. Existing file modes are retained, new files use 0644 & ~umask.
-     * No read/require of file contents occurs. Same-key edits are last-writer-wins.
-     *
-     * @param mixed $root Explicit local CMS root.
-     * @param string $filename One of the two public text filenames.
-     * @param mixed $content Valid UTF-8 plain text, including an explicitly empty file.
-     * @param mixed $siteKey Optional stored site segment.
-     * @param mixed $directoryMode CMS new_folder_permissions, interpreted by DirectoryPolicy.
-     * @return void After successful publication.
-     * @throws SeoTextWriteException On an I/O failure, with the diagnostic retained.
-     * @throws InvalidArgumentException For invalid content or path policy.
-     * @throws DirectoryCreationException On directory creation failure.
-     * @since 1.4.0
-     */
-    public function write(mixed $root, string $filename, mixed $content, mixed $siteKey = null, mixed $directoryMode = null): void
-    {
-        if (!self::accepts($content)) {
-            throw new InvalidArgumentException('Invalid SEO text content.');
-        }
-        $path = $this->destination($root, $filename, $siteKey);
-        $lock = null;
-        $stream = null;
-        $temporary = null;
-        try {
-            $this->directoryPolicy()->ensure(dirname($path), $directoryMode);
-            // Revalidate after directory creation, then operate on the canonical parent.
-            $path = $this->destination($root, $filename, $siteKey);
-            $directory = realpath(dirname($path));
-            if ($directory === false || !is_writable($directory)) {
-                throw new RuntimeException('SEO text directory is not writable.');
-            }
-            $path = $directory . DIRECTORY_SEPARATOR . $filename;
-            $this->regular($path . '.lock');
-            $lock = $this->io('fopen', $path . '.lock', 'c+b');
-            if ($lock === false || !$this->io('flock', $lock, LOCK_EX)) {
-                throw new RuntimeException('Cannot lock SEO text file.');
-            }
-            $this->regular($path);
-            $permissions = is_file($path) ? $this->io('fileperms', $path) : (0644 & ~umask());
-            if ($permissions === false || (is_file($path) && (!is_writable($path) || !($permissions & 0222)))) {
-                throw new RuntimeException('SEO text file is not writable.');
-            }
-            $candidate = $directory . DIRECTORY_SEPARATOR . '.' . $filename . '.' . bin2hex(random_bytes(16)) . '.tmp';
-            $stream = $this->io('fopen', $candidate, 'x+b');
-            if ($stream === false) { throw new RuntimeException('Cannot create staged SEO text file.'); }
-            $temporary = $candidate;
-            if (!$this->io('chmod', $temporary, 0600)) { throw new RuntimeException('Cannot stage SEO text privately.'); }
-            $length = strlen($content);
-            for ($offset = 0; $offset < $length; $offset += $written) {
-                $chunk = substr($content, $offset, 8192);
-                $written = $this->io('fwrite', $stream, $chunk);
-                if (!is_int($written) || $written <= 0 || $written > strlen($chunk)) {
-                    throw new RuntimeException('Incomplete SEO text write.');
-                }
-            }
-            if (!$this->io('fflush', $stream) || !$this->io('chmod', $temporary, $permissions & 0777)
-                || !$this->io('fsync', $stream)) {
-                throw new RuntimeException('Cannot flush staged SEO text.');
-            }
-            if (!$this->io('fclose', $stream)) { throw new RuntimeException('Cannot close staged SEO text.'); }
-            $stream = null;
-            $this->regular($path);
-            if (!$this->io('rename', $temporary, $path)) { throw new RuntimeException('Cannot replace SEO text file.'); }
-            $temporary = null;
-            clearstatcache(true, $path);
-        } catch (DirectoryCreationException|InvalidArgumentException $exception) {
-            throw $exception;
-        } catch (Throwable $exception) {
-            throw new SeoTextWriteException('Cannot save SEO text file.', 0, $exception);
-        } finally {
-            try {
-                if (is_resource($stream)) { fclose($stream); }
-                if ($temporary !== null && is_file($temporary)) { unlink($temporary); }
-            } finally {
-                if (is_resource($lock)) { fclose($lock); }
-            }
-        }
-    }
-
-    /** Supply the common mkdir/umask/error policy without changing existing modes. @since 1.4.0 */
-    protected function directoryPolicy(): DirectoryPolicy { return new DirectoryPolicy(); }
-
-    /**
-     * Resolve an absolute local root while permitting missing ordinary directories.
-     *
-     * @param mixed $root Operator-owned directory path.
-     * @return string Canonical anchor plus validated missing components.
-     * @throws InvalidArgumentException On nonlocal/ambiguous root syntax.
-     * @throws DirectoryCreationException On a file obstructing the directory tree.
-     * @since 1.4.0
-     */
-    private function canonicalRoot(mixed $root): string
-    {
-        if (!is_string($root) || $root === '' || preg_match('/[\x00-\x1f\x7f?#]/', $root)
-            || str_starts_with($root, '//') || str_starts_with($root, '\\')) {
-            throw new InvalidArgumentException('Invalid local SEO text root.');
-        }
-        $syntax = $root;
-        if (PHP_OS_FAMILY === 'Windows' && preg_match('~\A[a-z]:[/\\\\]~i', $root)) { $syntax = substr($root, 2); }
-        if (str_contains($syntax, ':') || (PHP_OS_FAMILY !== 'Windows' && str_contains($syntax, '\\'))
-            || (PHP_OS_FAMILY === 'Windows' ? !preg_match('~\A[a-z]:[/\\\\]~i', $root) : !str_starts_with($root, '/'))) {
-            throw new InvalidArgumentException('SEO text root must be an absolute local path.');
-        }
-        $root = str_replace('\\', '/', $root);
-        foreach (explode('/', $root) as $part) {
-            if ($part === '.' || $part === '..') { throw new InvalidArgumentException('Ambiguous SEO text root.'); }
-        }
-        $probe = rtrim($root, '/');
-        if ($probe === '') { $probe = '/'; }
-        if (preg_match('/\A[a-z]:\z/i', $probe)) { $probe .= '/'; }
-        $missing = [];
-        while (!is_dir($probe)) {
-            if (file_exists($probe) || is_link($probe)) { throw new DirectoryCreationException('SEO text root is obstructed.'); }
-            $parent = dirname($probe);
-            if ($parent === $probe) { throw new InvalidArgumentException('Cannot resolve SEO text root.'); }
-            array_unshift($missing, basename($probe));
-            $probe = $parent;
-        }
-        $canonical = realpath($probe);
-        if ($canonical === false) { throw new DirectoryCreationException('Cannot resolve SEO text directory.'); }
-        return $missing === [] ? $canonical : rtrim($canonical, '/\\') . DIRECTORY_SEPARATOR . implode(DIRECTORY_SEPARATOR, $missing);
-    }
-
-    /** Compare canonical directories at a separator boundary, with native Windows case rules. @since 1.4.0 */
-    private function contained(string $path, string $root): bool
-    {
-        $path = rtrim(str_replace('\\', '/', $path), '/');
-        $root = rtrim(str_replace('\\', '/', $root), '/');
-        if (PHP_OS_FAMILY === 'Windows') { $path = strtolower($path); $root = strtolower($root); }
-        return $path === $root || str_starts_with($path, $root . '/');
-    }
-
-    /** Reject static links/special files without opening their content. @since 1.4.0 */
-    private function regular(string $path): void
-    {
-        clearstatcache(true, $path);
-        if (is_link($path) || (file_exists($path) && !is_file($path))) {
-            throw new InvalidArgumentException('SEO text destination must be a regular file.');
-        }
-    }
-
-    /**
-     * Convert one native I/O warning to a checked exception, forwarding other severities.
-     *
-     * @param string $function Fixed internal native function.
-     * @param mixed ...$arguments Native arguments.
-     * @return mixed Native result checked by the publication protocol.
-     * @since 1.4.0
-     */
-    protected function io(string $function, mixed ...$arguments): mixed
-    {
-        $previous = null;
-        $previous = set_error_handler(static function (int $severity, string $message, string $file, int $line) use (&$previous) {
-            if ($severity === E_WARNING) { throw new ErrorException($message, 0, $severity, $file, $line); }
-            return $previous !== null ? $previous($severity, $message, $file, $line) : false;
-        });
-        try { return $function(...$arguments); }
-        finally { restore_error_handler(); }
+        return new SeoTextWriteException('Cannot save SEO text file.', 0, $cause);
     }
 }

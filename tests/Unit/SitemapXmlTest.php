@@ -8,6 +8,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Seiger\sSeo\Controllers\sSeoController;
 use Seiger\sSeo\Support\SitemapXml;
+use Seiger\sSeo\Support\SitemapFileWriter;
 
 /**
  * Validate sitemap output with native offline XML parsing and disposable file writes.
@@ -22,23 +23,27 @@ class SitemapXmlTest extends TestCase
     private string $file;
 
     /**
-     * Allocate a single owned temporary output, never an installed sitemap.
+     * Allocate an owned directory for sitemap.xml and its persistent sidecar.
      *
      * @since 1.4.0
      */
     protected function setUp(): void
     {
-        $file = tempnam(sys_get_temp_dir(), 'sseo-xml-');
-        self::assertNotFalse($file);
-        $this->file = $file;
+        $directory = sys_get_temp_dir() . '/sseo-xml-' . bin2hex(random_bytes(12));
+        mkdir($directory, 0700);
+        $this->file = $directory . '/sitemap.xml';
     }
 
     /**
-     * Remove the exact file allocated by this test, including after assertions fail.
+     * Remove only this test's fixed sitemap, sidecar and owned directory.
      *
      * @since 1.4.0
      */
-    protected function tearDown(): void { unlink($this->file); }
+    protected function tearDown(): void
+    {
+        foreach ([$this->file, $this->file . '.lock'] as $file) { if (is_file($file)) { unlink($file); } }
+        rmdir(dirname($this->file));
+    }
 
     /**
      * XML syntax and entity-looking text remain data after one offline parse.
@@ -255,7 +260,13 @@ class SitemapXmlTest extends TestCase
      */
     private function write(array $rows): array
     {
-        (new sSeoController())->writeSitemap($this->file, $rows);
+        $controller = new class(dirname($this->file)) extends sSeoController {
+            /** Keep the real XML controller on an explicit disposable root. @since 1.4.0 */
+            public function __construct(private string $root) {}
+            /** Avoid CMS construction while using the production path/publication policy. @since 1.4.0 */
+            protected function sitemapWriter(): SitemapFileWriter { return new SitemapFileWriter($this->root, $this->root . '/storage'); }
+        };
+        $controller->writeSitemap($this->file, $rows);
         $xml = file_get_contents($this->file);
         self::assertIsString($xml);
         $document = new DOMDocument();

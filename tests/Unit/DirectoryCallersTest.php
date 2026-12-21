@@ -143,7 +143,7 @@ class DirectoryCallersTest extends TestCase
         $controller = new (self::CONTROLLER)();
         if ($scenario === 'sitemap') {
             try { $this->invoke($scenario, $controller); self::fail('Sitemap generation must report the failure.'); }
-            catch (DirectoryCreationException $exception) { self::assertInstanceOf(\ErrorException::class, $exception->getPrevious()); }
+            catch (DirectoryCreationException $exception) { self::assertStringContainsString('obstructed', $exception->getMessage()); }
             self::assertSame([], Context::$flash);
         } else {
             $this->invoke($scenario, $controller);

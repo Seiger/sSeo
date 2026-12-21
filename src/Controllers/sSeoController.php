@@ -39,6 +39,8 @@ use Seiger\sSeo\Support\ResourceSeoAccess;
 use Seiger\sSeo\Support\Sitemaper;
 use Seiger\sSeo\Support\SitemapReadException;
 use Seiger\sSeo\Support\SitemapXml;
+use Seiger\sSeo\Support\SitemapFileWriter;
+use Seiger\sSeo\Support\SitemapWriteException;
 use Seiger\sSeo\Support\SitemapLimitExceeded;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\HttpKernel\Exception\UnprocessableEntityHttpException;
@@ -854,7 +856,7 @@ class sSeoController
     }
 
     /**
-     * Establish a site directory before generating a multisite sitemap.
+     * Establish a directory for trusted integration callers through the shared policy.
      *
      * Failures keep native diagnostics in the server log and propagate to the
      * caller, which either returns a fixed manager error or aborts generation.
@@ -1010,10 +1012,14 @@ class sSeoController
      *   their metadata like `lastmod`, `changefreq`, and `priority`.
      * - The sitemap file is saved as "sitemap.xml" in the base path of the MODX site.
      *
-     * @return void
+     * @return void After checked atomic publication; resource queries do not form a transaction.
+     * @throws InvalidArgumentException On an invalid configured destination.
+     * @throws DirectoryCreationException On directory obstruction/creation failure.
+     * @throws SitemapWriteException On checked file publication failure.
      */
     public function generateSitemap()
     {
+        $file = $this->sitemapDestination();
         $urls = [];
         $isLang = evo()->getConfig('check_sLang', false);
         $baseUrl = trim(evo()->getConfig('site_url', '/'), '/');
@@ -1116,7 +1122,7 @@ class sSeoController
             }
         }
 
-        $this->writeSitemap(EVO_BASE_PATH . 'sitemap.xml', array_values($urls));
+        $this->writeSitemap($file, array_values($urls));
     }
 
     /**
@@ -1131,11 +1137,13 @@ class sSeoController
      * - It gathers the URLs from site content, sCommerce products, and sArticles publications, including
      *   their metadata like `lastmod`, `changefreq`, and `priority`.
      * - The sitemap file is saved as "sitemap.xml" in the storage path specific to the domain in a multisite setup.
-     * - Directory creation failure is logged and propagated before the sitemap write.
+     * - Destination validation precedes resource queries; checked publication failures propagate.
      *
      * @param int $root The root ID for the specific multisite. If no multisite is found, it defaults to `0`.
      * @return void
+     * @throws InvalidArgumentException On malformed site keys or unsafe destination paths.
      * @throws DirectoryCreationException When the site's storage directory cannot be created.
+     * @throws SitemapWriteException On checked publication failure, preserving previous XML.
      */
     public function generateMultisiteSitemap(int $root = 0)
     {
@@ -1146,6 +1154,8 @@ class sSeoController
         if (empty($domain)) {
             $domain = sMultisite::where('key', 'default')->first();
         }
+
+        $file = $this->sitemapDestination($domain->key ?? '');
 
         $baseUrl = trim(\Seiger\sMultisite\Facades\sMultisite::scheme(evo()->getConfig('server_protocol', 'https') . '://' . $domain->domain), '/');
 
@@ -1266,9 +1276,7 @@ class sSeoController
             }
         }
 
-        $this->ensureDirectory(EVO_STORAGE_PATH . $domain->key);
-
-        $this->writeSitemap(EVO_STORAGE_PATH . $domain->key . DIRECTORY_SEPARATOR . 'sitemap.xml', array_values($urls));
+        $this->writeSitemap($file, array_values($urls));
     }
 
     /**
@@ -1277,11 +1285,16 @@ class sSeoController
      * Invalid/missing optional fields are omitted independently. Malformed entries
      * and non-string or invalid UTF-8/XML loc values are skipped before coercion.
      * Existing loc normalization and first-entry deduplication remain in effect.
-     * File transport retains its existing contract; this is not an atomic writer.
+     * The complete document is published atomically only to the configured root or
+     * one site sitemap. Checked failures propagate to the caller; previous XML is
+     * retained before replacement. No manager success flash is emitted here.
      *
-     * @param string $file The path where the sitemap file will be saved.
+     * @param string $file Absolute configured root or one-segment site sitemap.xml.
      * @param array<array-key, mixed> $urls Raw entries; valid rows have loc and optional lastmod/changefreq/priority.
-     * @return void
+     * @return void After successful publication.
+     * @throws InvalidArgumentException On paths outside the fixed root/site layouts.
+     * @throws DirectoryCreationException On an obstructed/missing unwritable directory.
+     * @throws SitemapWriteException On checked publication failure.
      */
     public function writeSitemap(string $file, array $urls): void
     {
@@ -1309,8 +1322,46 @@ class sSeoController
         // Close the XML structure
         $sitemap .= '</urlset>' . PHP_EOL;
 
-        // Write the XML file
-        file_put_contents($file, $sitemap);
+        try {
+            $this->sitemapWriter()->publish($file, $sitemap);
+        } catch (InvalidArgumentException|DirectoryCreationException|SitemapWriteException $exception) {
+            error_log('sSeo sitemap publication failed: ' . ($exception->getPrevious() ?? $exception)->getMessage());
+            throw $exception;
+        }
+    }
+
+    /**
+     * Bind sitemap publication to the operator-owned CMS roots and directory mode.
+     *
+     * @return SitemapFileWriter Writer shared by root and multisite generators.
+     * @since 1.4.0
+     */
+    protected function sitemapWriter(): SitemapFileWriter
+    {
+        return new SitemapFileWriter(EVO_BASE_PATH, EVO_STORAGE_PATH, evo()->getConfig('new_folder_permissions', '0755'));
+    }
+
+    /**
+     * Validate a generator's fixed destination before querying its resource set.
+     *
+     * Null selects the root generator only; multisite callers pass a validated
+     * stored key or an invalid empty string when the owning record is absent.
+     *
+     * @param mixed $siteKey Null for root, otherwise one stored site key.
+     * @return string Canonical sitemap.xml without creating directories or files.
+     * @throws InvalidArgumentException On an invalid site/path.
+     * @throws DirectoryCreationException On directory obstruction.
+     * @since 1.4.0
+     */
+    protected function sitemapDestination(mixed $siteKey = null): string
+    {
+        try {
+            $writer = $this->sitemapWriter();
+            return $siteKey === null ? $writer->rootDestination() : $writer->siteDestination($siteKey);
+        } catch (InvalidArgumentException|DirectoryCreationException $exception) {
+            error_log('sSeo sitemap destination failed: ' . ($exception->getPrevious() ?? $exception)->getMessage());
+            throw $exception;
+        }
     }
 
     /**
