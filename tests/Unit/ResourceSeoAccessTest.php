@@ -409,7 +409,7 @@ class ResourceSeoAccessTest extends TestCase
     public function testProductEventPinsIdentityAndDomain(): void
     {
         Context::$request = Request::create('/', 'POST', ['sseo' => [
-            'resource_id' => 99, 'resource_type' => 'document', 'base' => ['meta_title' => 'Product edit', 'domain_key' => 'other'],
+            'resource_id' => 99, 'resource_type' => 'document', 'base' => ['meta_title' => 'Product edit', 'domain_key' => 'default'],
         ]]);
         Event::dispatch('evolution.sCommerceAfterProductContentSave', [[
             'product' => (object)['id' => 42], 'content' => (object)['lang' => 'base'],
@@ -420,6 +420,65 @@ class ResourceSeoAccessTest extends TestCase
         $this->assertSame('Product edit', $row->meta_title);
         $this->assertSame('default', $row->domain_key);
         $this->assertSame('Original 99', DB::table('s_seo')->where('resource_id', 99)->value('meta_title'));
+    }
+
+    /** Event adapters preserve a selected registered site and retain other domain rows. @since 1.4.0 */
+    #[DataProvider('siteEvents')]
+    public function testModuleEventsPreserveRegisteredDomainSelection(string $type): void
+    {
+        $this->writer->registeredSites = ['default', 'beta'];
+        DB::table('s_seo')->insert(['resource_id' => 42, 'resource_type' => $type, 'domain_key' => 'default', 'lang' => 'base', 'meta_title' => 'Keep default']);
+        $seo = ['base' => ['meta_title' => 'Beta edit', 'domain_key' => 'beta']];
+        Context::$request = Request::create('/', 'POST', ['sseo' => $seo]);
+        if ($type === 'product') {
+            Event::dispatch('evolution.sCommerceAfterProductContentSave', [['product' => (object)['id' => 42], 'content' => (object)['lang' => 'base']]]);
+        } else {
+            Event::dispatch('evolution.sArticlesAfterContentSave', [['article' => (object)['id' => 42, 'parent' => 7],
+                'content' => (object)['lang' => 'base'], 'data' => ['seo' => $seo]]]);
+        }
+        self::assertSame('Beta edit', DB::table('s_seo')->where('resource_type', $type)->where('domain_key', 'beta')->value('meta_title'));
+        self::assertSame('Keep default', DB::table('s_seo')->where('resource_type', $type)->where('domain_key', 'default')->value('meta_title'));
+        self::assertSame('Original 99', DB::table('s_seo')->where('resource_id', 99)->value('meta_title'));
+    }
+
+    /** @return array<string,array{string}> Optional module event adapters. @since 1.4.0 */
+    public static function siteEvents(): array { return ['product' => ['product'], 'article' => ['article']]; }
+
+    /** Bad event groups/domains and manager values reject before any SEO row changes. @since 1.4.0 */
+    #[DataProvider('invalidSaveInputs')]
+    public function testMalformedSavePayloadsDoNotWrite(string $entry, array $seo): void
+    {
+        $before = DB::table('s_seo')->orderBy('seoid')->get()->all();
+        Context::$request = Request::create('https://example.test/sseo/modulesave', 'POST', ['sseo' =>
+            array_replace($seo, ['resource_id' => 42, 'resource_type' => 'document'])]);
+        try {
+            if ($entry === 'manager') {
+                $controller = $this->getMockBuilder(sSeoController::class)->onlyMethods(['managerUrl'])->getMock();
+                $controller->method('managerUrl')->willReturn('https://example.test/manager/');
+                $controller->updateModuleFields();
+            } elseif ($entry === 'document') {
+                Event::dispatch('evolution.OnDocFormSave', [['id' => 42, 'mode' => 'upd']]);
+            } elseif ($entry === 'product') {
+                Event::dispatch('evolution.sCommerceAfterProductContentSave', [['product' => (object)['id' => 42], 'content' => (object)['lang' => 'base']]]);
+            } else {
+                Event::dispatch('evolution.sArticlesAfterContentSave', [['article' => (object)['id' => 42],
+                    'content' => (object)['lang' => 'base'], 'data' => ['seo' => $seo]]]);
+            }
+            self::fail('Expected rejected resource SEO submission');
+        } catch (\Symfony\Component\HttpKernel\Exception\UnprocessableEntityHttpException $exception) {
+            self::assertSame(422, $exception->getStatusCode());
+        }
+        self::assertEquals($before, DB::table('s_seo')->orderBy('seoid')->get()->all());
+    }
+
+    /** @return iterable<string,array{string,array}> All manager/event paths share strict payload checks. @since 1.4.0 */
+    public static function invalidSaveInputs(): iterable
+    {
+        foreach (['manager', 'document', 'product', 'article'] as $entry) {
+            yield "$entry malformed group" => [$entry, ['base' => 'not an array']];
+            yield "$entry unknown site" => [$entry, ['base' => ['meta_title' => 'Must not save', 'domain_key' => 'unknown']]];
+        }
+        yield 'article later unknown locale' => ['article', ['base' => ['meta_title' => 'Must not save'], 'zz' => ['meta_title' => 'x']]];
     }
 
     /**

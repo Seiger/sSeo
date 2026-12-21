@@ -1,6 +1,9 @@
 <?php
 
 namespace Seiger\sSeo\Tests\Fixtures\ResourceSeo {
+    /** Keep event validation messages inert without booting the application translator. @since 1.4.0 */
+    function trans(string $key): string { return $key; }
+
     use EvolutionCMS\Core;
     use Illuminate\Http\Request;
     use RuntimeException;
@@ -33,6 +36,10 @@ namespace Seiger\sSeo\Tests\Fixtures\ResourceSeo {
     {
         public bool $stopAfterSave = false;
         public array $writes = [];
+        public ?array $registeredSites = null;
+
+        /** Supply controlled registered sites for event transport tests, or the real adapter. @since 1.4.0 */
+        protected function resourceSeoDomains(): array { return $this->registeredSites ?? parent::resourceSeoDomains(); }
 
         /**
          * Persist through the production writer against the injected memory DB.
@@ -128,6 +135,9 @@ namespace Seiger\sSeo\Controllers {
 }
 
 namespace Seiger\sSeo {
+    /** Keep validation messages inert without constructing a translator/application. @since 1.4.0 */
+    function trans(string $key): string { return $key; }
+
     /**
      * Provide configuration to the real writer without resolving a CMS singleton.
      *

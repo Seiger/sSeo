@@ -103,4 +103,4 @@
         </div>
     </div>
 </div>
-<input type="hidden" name="sseo[{{$lang??'base'}}][domain_key]" value="{{evo()->getConfig('site_key', 'default')}}">
+<input type="hidden" name="sseo[{{$lang??'base'}}][domain_key]" value="{{$domain_key ?? evo()->getConfig('site_key', 'default')}}">

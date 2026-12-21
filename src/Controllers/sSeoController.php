@@ -1446,6 +1446,7 @@ class sSeoController
      * session and attach its cookie; no raw header or process termination occurs.
      *
      * @return RedirectResponse Origin-relative 303, with a safe manager-root fallback.
+     * @throws UnprocessableEntityHttpException When resource SEO field/group validation fails.
      * @throws AccessDeniedHttpException When resource editing is not allowed.
      * @throws InvalidArgumentException Before writing if the Core manager directory is invalid.
      */

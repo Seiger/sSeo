@@ -15,6 +15,7 @@ use Seiger\sSeo\Support\FrontendRedirect;
 use Seiger\sSeo\Support\RedirectGuard;
 use Seiger\sSeo\Support\RedirectTarget;
 use Seiger\sSeo\Support\ResourceSeoAccess;
+use Seiger\sSeo\Support\ResourceSeoPayload;
 use Seiger\sSeo\Support\TrustedOrigin;
 
 $sseoResourceDefaults = static fn (): array => [
@@ -526,50 +527,35 @@ Event::listen('evolution.OnDocFormSave', function($params) {
 Event::listen('evolution.sCommerceAfterProductContentSave', function($params) {
     $input = request()->input('sseo', []);
     if (is_array($input) && $input !== [] && (new ResourceSeoAccess(evo()))->allows($params['product']->id ?? null, 'product')) {
-        $lang = $params['content']?->lang ?? 'base';
         $data = array_replace($input, ['resource_id' => (int)$params['product']->id, 'resource_type' => 'product']);
-        if (isset($data[$lang]) && !is_array($data[$lang])) {
-            return;
-        }
-        $data['domain_key'] = $data[$lang]['domain_key'] = 'default';
-        //$scopes = DB::table('s_product_category')->where('product', $params['product']->id)->whereLike('scope', 'primary_%')->get()?->pluck('scope')?->toArray();
-
-        //if ($scopes && is_array($scopes)&& count($scopes)) {
-        //    foreach ($scopes as $scope) {
-        //        $data['domain_key'] = $data[$lang]['domain_key'] = str_replace('primary_', '', $scope);
-        //        sSeo::updateSeoFields($data);
-        //    }
-        //} else {
-            sSeo::updateSeoFields($data);
-        //}
+        sSeo::updateSeoFields($data);
     }
 });
-Event::listen('evolution.sArticlesAfterContentSave', function($params) use ($sseoResourceDomainKey, $sseoResourceDefaults) {
+
+/**
+ * Preserve the article event identity while validating all submitted locale groups.
+ *
+ * Flat legacy data.seo is wrapped in the server content locale. Nested modal data
+ * reaches the shared validator intact; absent fields/domains are not cleared or
+ * deleted. Explicit registered-site choices have the same policy as manager saves.
+ */
+Event::listen('evolution.sArticlesAfterContentSave', function($params) {
     $article = $params['article'] ?? null;
     $content = $params['content'] ?? null;
     $articleId = is_object($article) ? ($article->id ?? 0) : (int)$article;
-
     if ((new ResourceSeoAccess(evo()))->allows($articleId, 'article')) {
-        $lang = $content?->lang ?? 'base';
-        $seo = (array) data_get($params, 'data.seo', request()->input('sseo', []));
-        $seo = array_replace($sseoResourceDefaults(), (array) data_get($seo, $lang, $seo));
-        $domainKey = $sseoResourceDomainKey($article ?: $articleId, '\Seiger\sArticles\Models\sArticle');
-        $data = [
-            'resource_id' => $articleId,
-            'resource_type' => 'article',
-            'domain_key' => $domainKey,
-            $lang => array_merge($seo, ['domain_key' => $domainKey]),
-        ];
-        sSeo::updateSeoFields($data);
-
-        if ($domainKey !== 'default') {
-            sSeoModel::query()
-                ->where('resource_id', $articleId)
-                ->where('resource_type', 'article')
-                ->where('domain_key', 'default')
-                ->delete();
+        $seo = data_get($params, 'data.seo', request()->input('sseo', []));
+        if (!is_array($seo)) {
+            throw new \Symfony\Component\HttpKernel\Exception\UnprocessableEntityHttpException(trans('sSeo::global.resource_seo_invalid_input'));
         }
-
+        if ($seo !== []) {
+            $flat = [...array_keys(ResourceSeoPayload::TEXT), ...ResourceSeoPayload::JSON,
+                'robots', 'exclude_from_sitemap', 'priority', 'changefreq', 'last_modified',
+                'domain_key', 'resource_id', 'resource_type', 'lang'];
+            $data = array_diff(array_keys($seo), $flat) === [] ? [($content?->lang ?? 'base') => $seo] : $seo;
+            $data = array_replace($data, ['resource_id' => (int)$articleId, 'resource_type' => 'article']);
+            sSeo::updateSeoFields($data);
+        }
         $sitemapResourceId = (int) ($article->parent ?? evo()->getConfig('site_start', 1));
         sSeo::generateSitemap($sitemapResourceId > 0 ? $sitemapResourceId : (int) evo()->getConfig('site_start', 1));
     }

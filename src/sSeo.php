@@ -16,6 +16,9 @@ use Seiger\sSeo\Support\CanonicalUrl;
 use Seiger\sSeo\Support\TrustedOrigin;
 use Seiger\sSeo\Support\FastTagParser;
 use Seiger\sSeo\Support\MetaBuilder;
+use Seiger\sSeo\Support\ResourceSeoPayload;
+use InvalidArgumentException;
+use Symfony\Component\HttpKernel\Exception\UnprocessableEntityHttpException;
 use View;
 
 /**
@@ -487,103 +490,82 @@ class sSeo
     }
 
     /**
-     * Set or Update SEO fields
+     * Validate and persist a partial resource SEO submission as one transaction.
      *
-     * @param $data
-     * @return void
+     * Public callers remain responsible for resource authorization; manager routes
+     * and save events enforce it separately. The full payload, configured languages
+     * and registered domain selection are checked before any SEO query or write.
+     * Unknown schema columns never become writable. JSON is stored as validated
+     * literal text, with model events, casts on read and ordinary timestamps retained.
+     *
+     * @param mixed $data Identity plus server-recognized language groups.
+     * @return void After all groups commit, or immediately for empty field groups.
+     * @throws UnprocessableEntityHttpException On malformed input, before any SEO write.
      */
     public function updateSeoFields($data)
     {
-        if (is_array($data) && isset($data['resource_id']) && (int)$data['resource_id']) {
-            $langs = ['base'];
-            $langDefault = 'base';
-
-            if (evo()->getConfig('check_sLang', false)) {
-                $langs = sLang::langConfig();
-                $langDefault = sLang::langDefault();
-            }
-
-            $fields = sSeoModel::describe();
-
-            $query = sSeoModel::query();
-            $query->where('resource_id', (int)$data['resource_id']);
-            $query->where('resource_type', ($data['resource_type'] ?? 'document'));
-            $items = $query->get();
-
-            foreach ($langs as $lang) {
-                $request = $data[$lang] ?? null;
-                if ($request) {
-                    $request['resource_id'] = $data['resource_id'];
-                    $request['resource_type'] = $data['resource_type'];
-                    $request['lang'] = $lang;
-
-                    if (in_array($request['resource_type'], ['product'])) {
-                        $request['domain_key'] = 'default';
-                    } elseif ($request['resource_type'] === 'document') {
-                        $inputDomainKey = (string)($request['domain_key'] ?? $data['domain_key'] ?? '');
-                        $request['domain_key'] = $this->resolveDocumentDomainKey((int)$request['resource_id'], $inputDomainKey);
-                    }
-
-                    if ($lang == $langDefault) {
-                        $item = $items
-                            ->whereIn('lang', [$lang, 'base'])->sort(function ($a, $b) {
-                                $la = $a->lang ?? '';
-                                $lb = $b->lang ?? '';
-                                $wa = ($la === 'base') ? 1 : 0;
-                                $wb = ($lb === 'base') ? 1 : 0;
-                                return $wa <=> $wb ?: strcmp($la, $lb);
-                            })
-                            ->where('domain_key', $request['domain_key'])
-                            ->first();
-                    } else {
-                        $item = $items
-                            ->where('lang', $lang)
-                            ->where('domain_key', $request['domain_key'])
-                            ->first();
-                    }
-
-                    if (!$item) {
-                        $item = new sSeoModel();
-                    }
-
-                    foreach ($fields as $field) {
-                        if (in_array($field['name'], ['seoid'])) {
-                            continue;
-                        }
-                        if (isset($request[$field['name']])) {
-                            switch ($field['type']) {
-                                case 'int':
-                                    $item->{$field['name']} = (int)$request[$field['name']];
-                                    break;
-                                case 'bool':
-                                    $item->{$field['name']} = (int)(bool)$request[$field['name']];
-                                    break;
-                                case 'float':
-                                    $item->{$field['name']} = (float)$request[$field['name']];
-                                    break;
-                                case 'json':
-                                    // Store arrays as-is; Eloquent casts will handle JSON encoding.
-                                    $val = $request[$field['name']];
-                                    if (!is_array($val)) {
-                                        // Allow string JSON or empty input
-                                        $val = is_string($val) && trim($val) !== '' ? json_decode($val, true) : [];
-                                        $val = is_array($val) ? $val : [];
-                                    }
-                                    // Optional: remove empty values produced by hidden inputs
-                                    $val = array_values(array_filter($val, fn($v) => trim((string)$v) !== ''));
-                                    $item->{$field['name']} = $val;
-                                    break;
-                                default:
-                                    $item->{$field['name']} = (string)$request[$field['name']];
-                                    break;
-                            }
-                        }
-                    }
-
-                    $item->save();
-                }
-            }
+        try {
+            [$languages, $default] = $this->resourceSeoLanguages();
+            $rows = ResourceSeoPayload::validate($data, $languages, $default, $this->resourceSeoDomains(),
+                fn (int $id, string $type): string => $this->resourceSeoFallbackDomain($id, $type));
+        } catch (InvalidArgumentException $exception) {
+            throw new UnprocessableEntityHttpException(trans('sSeo::global.resource_seo_invalid_input'), $exception);
         }
+        if ($rows === []) { return; }
+        (new sSeoModel())->getConnection()->transaction(function () use ($rows, $default): void {
+            $items = sSeoModel::query()->where('resource_id', $rows[0]['resource_id'])
+                ->where('resource_type', $rows[0]['resource_type'])->get();
+            foreach ($rows as $row) {
+                if ($row['lang'] === $default) {
+                    $item = $items->whereIn('lang', [$default, 'base'])->sort(function ($a, $b) {
+                        $la = $a->lang ?? '';
+                        $lb = $b->lang ?? '';
+                        return (($la === 'base') ? 1 : 0) <=> (($lb === 'base') ? 1 : 0) ?: strcmp($la, $lb);
+                    })->where('domain_key', $row['domain_key'])->first();
+                } else {
+                    $item = $items->where('lang', $row['lang'])->where('domain_key', $row['domain_key'])->first();
+                }
+                $item ??= new sSeoModel();
+                $json = [];
+                foreach ($row as $field => $value) {
+                    if (in_array($field, ResourceSeoPayload::JSON, true)) { $json[$field] = $value; }
+                    else { $item->{$field} = $value; }
+                }
+                if ($json !== []) { $item->setRawAttributes(array_replace($item->getAttributes(), $json)); }
+                if (!$item->save()) { throw new \RuntimeException('Resource SEO save was rejected.'); }
+            }
+        });
+    }
+
+    /** Return configured language values without enabling request-supplied locales. @since 1.4.0 */
+    protected function resourceSeoLanguages(): array
+    {
+        return evo()->getConfig('check_sLang', false) ? [sLang::langConfig(), sLang::langDefault()] : [['base'], 'base'];
+    }
+
+    /** Enumerate only active registered site keys, retaining the reserved default site. @since 1.4.0 */
+    protected function resourceSeoDomains(): array
+    {
+        if (!evo()->getConfig('check_sMultisite', false)) { return ['default']; }
+        return ['default', ...sMultisite::whereActive(1)->get()->pluck('key')->all()];
+    }
+
+    /**
+     * Resolve a missing domain from the owning document tree, with legacy product default.
+     *
+     * @param int $id Validated resource ID.
+     * @param string $type Validated document/product/article type.
+     * @return string Server-derived key still checked against the active registry.
+     * @since 1.4.0
+     */
+    protected function resourceSeoFallbackDomain(int $id, string $type): string
+    {
+        if ($type === 'document') { return $this->resolveDocumentDomainKey($id, 'default'); }
+        if ($type === 'article' && evo()->getConfig('check_sMultisite', false)) {
+            $parent = (int)(sArticle::find($id)?->parent ?? 0);
+            return $parent > 0 ? $this->resolveDocumentDomainKey($parent, 'default') : 'default';
+        }
+        return 'default';
     }
 
     /**
