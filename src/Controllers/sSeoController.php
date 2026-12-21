@@ -20,6 +20,7 @@ use Seiger\sMultisite\Models\sMultisite;
 use Seiger\sSeo\Facades\sSeo;
 use Seiger\sSeo\Models\sRedirect;
 use Seiger\sSeo\Support\AnalyticsIdParser;
+use Seiger\sSeo\Support\ConfigureSettings;
 use Seiger\sSeo\Support\DirectoryPolicy;
 use Seiger\sSeo\Support\DirectoryCreationException;
 use Seiger\sSeo\Support\SettingsFileWriter;
@@ -693,29 +694,24 @@ class sSeoController
     /**
      * Authorize global configuration updates before inspecting input or touching the PHP file.
      *
-     * Authorized submissions retain the existing field mapping and config writer.
-     * Denial precedes filesystem access and full-cache invalidation.
+     * Only allowlisted POST fields are accepted, with strict enum, boolean and
+     * identifier-list validation. The entire partial update is prepared before
+     * touching the writer; omitted fields and unrelated server keys are retained.
+     * Denial/invalid input precedes filesystem access and full-cache invalidation.
      *
      * @return RedirectResponse 303 to configure GET with the writer's success/error flash.
      * @throws AccessDeniedHttpException Without manager settings access.
+     * @throws UnprocessableEntityHttpException On unknown fields or invalid input.
      */
     public function updateConfigure()
     {
         if (!SeoSettingsAccess::allows(evo())) {
             throw new AccessDeniedHttpException();
         }
-        $noindexGet = array_map('trim', explode(',', (string)request()->get('noindex_get', '')));
-
-        $updates = [
-            'meta_tags_mode' => (string)request()->get('meta_tags_mode', 'replace'),
-            'manage_www' => (int)request()->integer('manage_www'),
-            'paginates_get' => (string)request()->get('paginates_get', 'page'),
-            'noindex_get' => $noindexGet,
-            'redirects_enabled' => (int)request()->integer('redirects_enabled'),
-            'generate_sitemap' => (int)request()->integer('generate_sitemap'),
-            'product_attribute_aliases' => array_values(array_filter(array_map('trim', explode(',', (string)request()->get('product_attribute_aliases', ''))))),
-        ];
-
+        try { $updates = ConfigureSettings::validate(request()->post()); }
+        catch (InvalidArgumentException $exception) {
+            throw new UnprocessableEntityHttpException(__('sSeo::global.settings_invalid_input'), $exception);
+        }
         return $this->saveSettings($updates, 'sSeo.configure');
     }
 

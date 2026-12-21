@@ -265,6 +265,16 @@ Authorized requests retain the existing configuration fields, GTM/GA4 validation
 Toggle functions: WWW control, redirection, sitemap creation, GET name for pagination, list of $_GET parameters prohibited from indexing, elements on the page in the interface, etc.
 ![Configure](/img/admin/configure.jpg)
 
+### Configure input contract
+
+Configure accepts only POST-body fields `meta_tags_mode`, `manage_www`, `paginates_get`, `noindex_get`, `redirects_enabled`, `generate_sitemap` and `product_attribute_aliases`. The CSRF field is handled by middleware and is not saved. Query parameters cannot supply or override these settings. Unknown body keys, including server-only policy options or Analytics fields, reject the whole update. At least one Configure field is required. Partial updates retain omitted settings instead of resetting them to defaults; submit an explicit value to change a field.
+
+`meta_tags_mode` is exactly `replace` or `fill`; the previously tolerated `append` value is invalid. `manage_www` accepts integer `0`, `1`, `2` or their exact HTML string forms. The two switches accept native booleans, integer `0`/`1` or strings `'0'`/`'1'`, stored as integers. Floats, nulls, arrays, objects, padded values and strings such as `yes`, `on` or `1extra` are rejected without coercion.
+
+`paginates_get` is a nonempty ASCII key of at most 128 characters, using letters, digits, `_` or `-`, with case preserved. It is not trimmed. `noindex_get` and `product_attribute_aliases` accept comma-separated strings, with at most 128 comma-delimited slots and 32,768 input bytes each. ASCII spaces around items and empty slots are ignored; duplicates retain their first position. Query names use the same 128-character key grammar; product aliases use the same characters with a 255-character maximum. A literal `0` is preserved. Empty/space/comma-only strings clear a list. Arrays, invalid UTF-8, controls (including TAB/CR/LF), dots, brackets, tag syntax and other unsupported characters are rejected. Attribute names are not checked against the live sCommerce registry by this validator; existing consumers continue to resolve configured aliases.
+
+Any invalid field returns a fixed translated HTTP 422 before config reads/writes, directory/lock/stage creation, cache invalidation or success flash. Existing configuration bytes and server-owned keys remain intact. Existing manually installed configurations are not rewritten on read; correct unsupported values before submitting them through Configure. Analytics retains its separate GTM/GA4 validation and site mapping. No new configuration key, migration or asset publication is required; deploy the new `ConfigureSettings.php` with the controller and language files.
+
 ### Saving the PHP configuration
 
 Configure and Analytics save to `core/custom/config/seiger/settings/sSeo.php`. Each save holds an exclusive lock on the persistent `sSeo.php.lock` sidecar, then reads the latest configuration, merges only the submitted editor fields and preserves unrelated server-owned keys. Do not remove the lock file while writers may be active. Other tools updating this file must use the same sidecar protocol; advisory locking does not serialize an external editor that ignores it. For simultaneous changes to the same key, the last serialized save wins; stale forms are not detected.

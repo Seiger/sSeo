@@ -205,7 +205,7 @@ class SettingsControllerAccessTest extends TestCase
     }
 
     /**
-     * Preserve field conversion for config and strict, deduplicated analytics IDs.
+     * Supply valid Configure enums/form values and strict, deduplicated analytics IDs.
      *
      * @return array<string, array{string, array, array}>
      * @since 1.4.0
@@ -214,11 +214,11 @@ class SettingsControllerAccessTest extends TestCase
     {
         return [
             'configure' => ['updateConfigure', [
-                'meta_tags_mode' => 'append', 'manage_www' => 1, 'paginates_get' => 'p',
+                'meta_tags_mode' => 'fill', 'manage_www' => 1, 'paginates_get' => 'p',
                 'noindex_get' => ' search, filter ', 'redirects_enabled' => 1, 'generate_sitemap' => 1,
                 'product_attribute_aliases' => ' color, size ',
             ], [
-                'meta_tags_mode' => 'append', 'manage_www' => 1, 'paginates_get' => 'p',
+                'meta_tags_mode' => 'fill', 'manage_www' => 1, 'paginates_get' => 'p',
                 'noindex_get' => ['search', 'filter'], 'redirects_enabled' => 1, 'generate_sitemap' => 1,
                 'product_attribute_aliases' => ['color', 'size'],
             ]],
