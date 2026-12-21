@@ -102,6 +102,10 @@ class GlobalEditorReturnTest extends TestCase
             'analytics' => ['gtm_container_id' => $scenario === 'invalid' ? 'not-an-id' : 'GTM-ABC123', 'ga4_measurement_id' => 'G-ABC123'],
             'robots', 'llms' => [$editor => $scenario === 'invalid' ? '' : 'saved file'],
         };
+        if ($editor === 'templates') {
+            $keys = array_keys($payload);
+            $payload['_sseo_settings_versions'] = \Seiger\sSeo\Support\SettingsFormState::capture('templates', [], \Seiger\sSeo\Support\TemplateSettings::defaults($keys), $keys)['versions'];
+        }
         $payload['_token'] = 'fixture-current-token';
         if (in_array($editor, ['configure', 'analytics'], true)) {
             $payload['_sseo_settings_versions'] = \Seiger\sSeo\Support\SettingsFormState::capture($editor, require $this->configPath, require dirname(__DIR__, 2) . '/config/sSeoSettings.php', array_values(array_diff(array_keys($payload), ['_token'])))['versions'];

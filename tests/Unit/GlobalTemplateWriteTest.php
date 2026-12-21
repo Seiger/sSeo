@@ -16,6 +16,8 @@ use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\TestCase;
 use Seiger\sSeo\Controllers\sSeoController;
 use Seiger\sSeo\Support\TemplateSettings;
+use Seiger\sSeo\Support\SettingsFormState;
+use Seiger\sSeo\Support\TemplateSettingsWriter;
 use Seiger\sSeo\Tests\Fixtures\ResourceSeo\Context;
 use Seiger\sSeo\Tests\Fixtures\TemplateTransport\Context as Transport;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
@@ -188,6 +190,7 @@ class GlobalTemplateWriteTest extends TestCase
         $body = ['_token' => 'fixture', 'sseo_meta_title_document_base' => '',
             'sseo_meta_keywords_document_base' => '0',
             'sseo_meta_description_document_base' => EVO_SANITIZE_SEED . "[*pagetitle*] [[NeverRun]]\nКиїв 🦅"];
+        $body['_sseo_settings_versions'] = $this->versions(TemplateSettings::keys(['base'], false));
         Context::$request = Request::create('/sseo/templates?sseo_pro=0', 'POST', $body);
         (new sSeoController())->updateTemplates();
         $expected = ['sseo_meta_title_document_base' => '', 'sseo_meta_keywords_document_base' => '0',
@@ -219,7 +222,7 @@ class GlobalTemplateWriteTest extends TestCase
         $this->assertSame($keys, $get['editor']);
         $this->assertSame(['uk', 'en'], $get['langs']);
         $body = array_fill_keys($keys, 'template');
-        Context::$request = Request::create('/sseo/templates', 'POST', $body);
+        Context::$request = Request::create('/sseo/templates', 'POST', $body + ['_sseo_settings_versions' => $get['settingsForm']['versions']]);
         $controller->updateTemplates();
         $this->assertSame($body, $this->configWrites);
         $this->assertSame('Original title', DB::table('system_settings')->where('setting_name', 'sseo_meta_title_document_base')->value('setting_value'));
@@ -250,10 +253,10 @@ class GlobalTemplateWriteTest extends TestCase
     public function testSqlFailureRollsBackTheBatchBeforeConfigEffects(): void
     {
         $this->connection->unprepared("CREATE TRIGGER reject_template BEFORE UPDATE ON templates_test_system_settings "
-            . "WHEN NEW.setting_name = 'sseo_meta_description_document_base' BEGIN SELECT RAISE(ABORT, 'fixture write failure'); END");
+            . "WHEN NEW.setting_name = 'sseo_meta_title_document_base' BEGIN SELECT RAISE(ABORT, 'fixture write failure'); END");
         $before = DB::table('system_settings')->orderBy('setting_name')->get()->all();
         Context::$request = Request::create('/sseo/templates', 'POST', ['sseo_meta_title_document_base' => 'changed',
-            'sseo_meta_description_document_base' => 'rejected']);
+            'sseo_meta_description_document_base' => 'rejected', '_sseo_settings_versions' => $this->versions(TemplateSettings::keys(['base'], false))]);
         try {
             (new sSeoController())->updateTemplates();
             $this->fail('The expected memory-only SQL failure was ignored.');
@@ -264,6 +267,12 @@ class GlobalTemplateWriteTest extends TestCase
         $this->assertSame([], $this->configWrites);
         $this->assertSame([], $this->cacheCalls);
         $this->assertSame([], Transport::$flash);
+    }
+
+    /** Capture the real primary row/default baselines for authorized legacy controller cases. @since 1.4.0 */
+    private function versions(array $keys): array
+    {
+        return SettingsFormState::capture('templates', (new TemplateSettingsWriter($this->connection))->snapshot($keys), TemplateSettings::defaults($keys), $keys)['versions'];
     }
 
     /**

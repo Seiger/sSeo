@@ -40,6 +40,7 @@ use Seiger\sSeo\Support\ManagerReturnTarget;
 use Seiger\sSeo\Support\TrustedOrigin;
 use Illuminate\Http\RedirectResponse;
 use Seiger\sSeo\Support\TemplateSettings;
+use Seiger\sSeo\Support\TemplateSettingsWriter;
 use Seiger\sSeo\Support\ResourceSeoAccess;
 use Seiger\sSeo\Support\Sitemaper;
 use Seiger\sSeo\Support\SitemapReadException;
@@ -286,7 +287,8 @@ class sSeoController
      *
      * Authorizes the global template capability and PRO before reading settings
      * or preparing the editor. Its CodeMirror IDs use the same server-derived
-     * field/type/language allowlist as the POST writer.
+     * field/type/language allowlist as the POST writer. Values and per-key
+     * versions share a primary-DB snapshot; scoped drafts do not replace baselines.
      *
      * @return \Illuminate\View\View The view for editing SEO templates, including the code editor for the templates.
      * @throws AccessDeniedHttpException Without global template access.
@@ -330,6 +332,7 @@ class sSeoController
 
         $editor = TemplateSettings::keys($langs, (bool)evo()->getConfig('check_sCommerce', false));
 
+        $data['settingsForm'] = $this->templateForm($editor);
         $codeEditor = $this->textEditor(implode(',', $editor), '500px', 'Codemirror');
 
         return $this->view('templatesTab', array_merge($data, compact('data', 'langs', 'editor', 'codeEditor', 'productPlaceholderMore')));
@@ -340,7 +343,9 @@ class sSeoController
      *
      * Checks manager capability and PRO, then validates the whole POST against
      * the editor's exact keys and string values. Persistent updates commit as one
-     * batch; in-memory configuration and cache effects follow only after commit.
+     * batch after changed-key checks under row locks; a conflict rolls back and
+     * returns intended edits as a scoped draft. No-op forms skip SQL/config/cache
+     * effects; in-memory configuration and cache effects follow only after commit.
      *
      * @return RedirectResponse 303 to the templates GET route with its success flash.
      * @throws AccessDeniedHttpException Without global template access.
@@ -353,25 +358,47 @@ class sSeoController
         }
         $keys = TemplateSettings::keys($this->templateLanguages(), (bool)evo()->getConfig('check_sCommerce', false));
         try {
-            $templates = TemplateSettings::validate(request()->post(), $keys);
+            $templates = TemplateSettings::validate($this->settingsPost(), $keys);
         } catch (InvalidArgumentException $exception) {
             throw new UnprocessableEntityHttpException(__('sSeo::global.templates_invalid'), $exception);
         }
         $templates = array_map(static fn (string $value): string => removeSanitizeSeed($value), $templates);
-        DB::transaction(static function () use ($templates): void {
-            foreach ($templates as $key => $value) {
-                DB::table('system_settings')->updateOrInsert(
-                    ['setting_name' => $key],
-                    ['setting_value' => $value]
-                );
-            }
-        });
-        foreach ($templates as $key => $value) {
-            evo()->setConfig($key, $value);
+        $versions = request()->post('_sseo_settings_versions');
+        try {
+            $changed = SettingsFormState::changes('templates', $templates, $versions);
+            if ($changed !== []) { $this->templateWriter()->save($changed, $versions); }
+        } catch (SettingsConflictException) {
+            return $this->editorRedirect('sSeo.templates')
+                ->withInput(['sseo_settings_draft' => ['templates' => SettingsFormState::draft('templates', $templates, $versions)]])
+                ->with('error', __('sSeo::global.templates_conflict'));
         }
-
-        evo()->clearCache('full');
+        foreach ($changed as $key => $value) { evo()->setConfig($key, $value); }
+        if ($changed !== []) { evo()->clearCache('full'); }
         return $this->editorRedirect('sSeo.templates')->with('success', __('sSeo::global.success_updated'));
+    }
+
+    /** Bind template SQL to the write connection used by the current CMS DB facade. @since 1.4.0 */
+    protected function templateWriter(): TemplateSettingsWriter
+    {
+        return new TemplateSettingsWriter(DB::table('system_settings')->getConnection());
+    }
+
+    /** Capture saved rows and allowlisted drafts together; versions always describe saved state, never drafts. @since 1.4.0 */
+    protected function templateForm(array $keys): array
+    {
+        try {
+            $snapshot = SettingsFormState::capture('templates', $this->templateWriter()->snapshot($keys), TemplateSettings::defaults($keys), $keys);
+            $draft = request()->hasSession() ? request()->session()->getOldInput('sseo_settings_draft.templates') : null;
+            $form = SettingsFormState::restore('templates', $snapshot, $draft);
+            $titles = ['title' => 'Meta Title', 'description' => 'Meta Description', 'keywords' => 'Keywords'];
+            foreach ($keys as $key) {
+                $parts = explode('_', $key, 5);
+                $form['labels'][$key] = $titles[$parts[2]] . ' · ' . __('sSeo::global.type_a_' . $parts[3]) . ' (' . strtoupper($parts[4]) . ')';
+            }
+            return $form;
+        } catch (SettingsWriteException $exception) {
+            throw new UnprocessableEntityHttpException(__('sSeo::global.templates_read_failed'), $exception);
+        }
     }
 
     /**

@@ -9,7 +9,7 @@
             <dl>
                 @foreach($settingsForm['different'] as $field => $value)
                     @php($label = str_ends_with($field, 'gtm_container_id') ? 'gtm_container_id' : (str_ends_with($field, 'ga4_measurement_id') ? 'ga4_measurement_id' : $field))
-                    <dt>{{__('sSeo::global.' . $label)}}{{ $field !== $label ? ' (' . substr($field, 0, -strlen($label) - 1) . ')' : '' }}</dt>
+                    <dt>{{$settingsForm['labels'][$field] ?? __('sSeo::global.' . $label)}}{{ !isset($settingsForm['labels'][$field]) && $field !== $label ? ' (' . substr($field, 0, -strlen($label) - 1) . ')' : '' }}</dt>
                     <dd class="whitespace-pre-wrap break-words">{{$value}}</dd>
                 @endforeach
             </dl>

@@ -53,6 +53,8 @@
     'not_writable' => 'The file <b>:file</b> is not writable.',
     'settings_save_failed' => 'Could not save the settings. Check the configuration directory permissions and server diagnostics, then try again.',
     'settings_conflict' => 'A setting you changed was updated after this form was opened, or the form version is missing. Nothing was saved. Your changes are retained; review the current saved values and save again.',
+    'templates_conflict' => 'A template you changed was updated after this form was opened, the form version is missing, or another writer prevented the save. Nothing was saved. Your changes are retained; review the current values and save again.',
+    'templates_read_failed' => 'Could not read the saved SEO templates. Check the server diagnostics and reload the editor.',
     'settings_read_failed' => 'Could not read the saved settings. Check the server diagnostics and reload the editor.',
     'settings_current_values' => 'Current saved values',
     'settings_review_draft' => 'The form retains your changes. Review the saved values below before saving again.',

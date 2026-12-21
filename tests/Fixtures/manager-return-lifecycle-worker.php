@@ -42,6 +42,7 @@ require dirname((new ReflectionClass(Core::class))->getFileName(), 2) . '/functi
 require_once dirname((new ReflectionClass(Core::class))->getFileName(), 2) . '/functions/laravel.php';
 define('EVO_MANAGER_URL', 'https://configuration.test/shop/Backend/');
 define('IN_MANAGER_MODE', true);
+if (!defined('EVO_SANITIZE_SEED')) { define('EVO_SANITIZE_SEED', '__sseo_fixture_seed__'); }
 
 $container = new Container();
 Container::setInstance($container);
@@ -89,9 +90,13 @@ Context::$core = new class extends Core {
     /** Admit only the fixture manager context. @since 1.4.0 */
     public function isLoggedIn(string $context = ''): bool { return $context === 'mgr'; }
     /** Keep permission transport controlled while actual resource queries still execute. @since 1.4.0 */
-    public function hasPermission($permission, $context = '') { return (int)in_array($permission, ['access_permissions', 'edit_document', 'save_document', 'sseo.manage_settings'], true); }
+    public function hasPermission($permission, $context = '') { return (int)in_array($permission, ['access_permissions', 'edit_document', 'save_document', 'sseo.manage_settings', 'sseo.manage_templates'], true); }
     /** Avoid installed-site configuration reads. @since 1.4.0 */
-    public function getConfig($name = '', $default = null) { return $name === 'friendly_url_suffix' ? '.html' : $default; }
+    public function getConfig($name = '', $default = null)
+    {
+        if ($name === 'sseo_pro' && ($GLOBALS['returnMode'] ?? '') === 'templates-conflict') { return true; }
+        return $name === 'friendly_url_suffix' ? '.html' : $default;
+    }
 };
 Settings::$settings = ['seiger.settings.sSeo.redirect_trusted_origins' => ['https://example.test']];
 sSeo::swap(new class {
@@ -105,12 +110,20 @@ sSeo::swap(new class {
 });
 $mode = $argv[1] ?? '';
 $editor = str_starts_with($mode, 'editor-') ? substr($mode, strlen('editor-')) : null;
-$referer = $mode === 'external' || $editor !== null || $mode === 'analytics-invalid' ? 'https://other.test/shop/Backend/index.php' : null;
+$referer = $mode === 'external' || $editor !== null || in_array($mode, ['analytics-invalid', 'templates-conflict'], true) ? 'https://other.test/shop/Backend/index.php' : null;
 $payload = [
     '_token' => 'fixture-current-token', 'sseo' => ['resource_id' => 42],
     'gtm_container_id' => 'invalid-id', 'ga4_measurement_id' => 'G-ABC123',
 ];
 if ($mode === 'analytics-invalid') { unset($payload['sseo']); }
+if ($mode === 'templates-conflict') {
+    DB::statement('CREATE TABLE system_settings (setting_name TEXT PRIMARY KEY, setting_value TEXT)');
+    $title = 'sseo_meta_title_document_base';
+    DB::table('system_settings')->insert(['setting_name' => $title, 'setting_value' => 'Concurrent title']);
+    $versions = \Seiger\sSeo\Support\SettingsFormState::capture('templates', [$title => 'Original title'], [], [$title])['versions'];
+    $payload = ['_token' => 'fixture-current-token', $title => 'Draft title', '_sseo_settings_versions' => $versions];
+}
+
 $request = Request::create('https://example.test/shop/sseo/modulesave', 'POST', $payload,
     [], [], ['SCRIPT_NAME' => '/shop/index.php', 'SCRIPT_FILENAME' => '/fixture/index.php']);
 if ($referer !== null) { $request->headers->set('referer', $referer); }
@@ -127,8 +140,8 @@ Settings::$redirector = new Redirector($urls);
 Settings::$redirector->setSession($store);
 $GLOBALS['editorMode'] = $editor;
 $GLOBALS['returnMode'] = $mode;
-$GLOBALS['coreRoutePath'] = $editor !== null || $mode === 'analytics-invalid'
-    ? parse_url(\route('sSeo.' . ($editor ?? 'analytics'), [], true), PHP_URL_PATH) : null;
+$GLOBALS['coreRoutePath'] = $editor !== null || in_array($mode, ['analytics-invalid', 'templates-conflict'], true)
+    ? parse_url(\route('sSeo.' . ($editor ?? ($mode === 'templates-conflict' ? 'templates' : 'analytics')), [], true), PHP_URL_PATH) : null;
 $response = (new StartSession($manager))->handle($request, static function ($request) {
     return (new SessionProxy())->handle($request, static function ($request) {
         return (new VerifyCsrfToken())->handle($request, static function () {
@@ -136,6 +149,9 @@ $response = (new StartSession($manager))->handle($request, static function ($req
                 $GLOBALS['returnEvents'][] = 'controller';
                 $response = (new ReflectionMethod(sSeoController::class, 'editorRedirect'))->invoke(new sSeoController(), 'sSeo.' . $GLOBALS['editorMode']);
                 $response->with('success', 'editor saved');
+            } elseif ($GLOBALS['returnMode'] === 'templates-conflict') {
+                $GLOBALS['returnEvents'][] = 'controller';
+                $response = (new sSeoController())->updateTemplates();
             } elseif ($GLOBALS['returnMode'] === 'analytics-invalid') {
                 $GLOBALS['returnEvents'][] = 'controller';
                 $response = (new sSeoController())->updateAnalytics();
@@ -157,6 +173,7 @@ register_shutdown_function(static function () use ($handler, $response): void {
         'cookies' => count($cookies), 'cookie_path' => $cookies[0]->getPath() ?? null,
         'saved' => $payload['module.saved'] ?? null, 'notice' => $payload['notice'] ?? null,
         'success' => $payload['success'] ?? null, 'error' => $payload['error'] ?? null,
+        'template_saved' => $GLOBALS['returnMode'] === 'templates-conflict' ? DB::table('system_settings')->where('setting_name', 'sseo_meta_title_document_base')->value('setting_value') : null,
         'old_input' => $payload['_old_input'] ?? null, 'core_route_path' => $GLOBALS['coreRoutePath'],
         'flash_new' => $payload['_flash']['new'] ?? [], 'flash_old' => $payload['_flash']['old'] ?? [],
         'native_session_status' => session_status()], JSON_THROW_ON_ERROR);

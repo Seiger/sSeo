@@ -35,6 +35,7 @@ final class SettingsFormState
         $input = $versions = [];
         foreach ($fields as $key) {
             $value = array_key_exists($key, $current) ? $current[$key] : ($defaults[$key] ?? '');
+            if ($editor === 'templates' && $value === null) { $value = ''; }
             $input[$key] = self::format($editor, $key, $value);
             $normal = self::normal($editor, $key, $input[$key]);
             $versions[$key] = 'sseo-settings-v1:' . self::rawHash($editor, $key, $current) . ':' . self::valueHash($editor, $key, $normal);
@@ -49,7 +50,8 @@ final class SettingsFormState
         $changed = [];
         foreach ($updates as $key => $value) {
             $parts = self::parts($versions[$key] ?? null);
-            if ($parts[2] !== self::valueHash($editor, $key, $value)) { $changed[$key] = $value; }
+            $comparison = $editor === 'templates' ? self::normal($editor, $key, $value) : $value;
+            if ($parts[2] !== self::valueHash($editor, $key, $comparison)) { $changed[$key] = $value; }
         }
         return $changed;
     }
@@ -95,9 +97,9 @@ final class SettingsFormState
     /** Convert supported field data to exact form input; never invoke object coercion callbacks. @since 1.4.0 */
     private static function format(string $editor, string $key, mixed $value): string
     {
-        if ($editor === 'analytics') {
-            if (!is_string($value) || preg_match('//u', $value) !== 1) { throw new SettingsWriteException('Invalid stored Analytics value.'); }
-            return $value;
+        if (in_array($editor, ['analytics', 'templates'], true)) {
+            if (!is_string($value) || preg_match('//u', $value) !== 1) { throw new SettingsWriteException('Invalid stored editor text.'); }
+            return $editor === 'templates' ? str_replace("\0", "\u{FFFD}", $value) : $value;
         }
         if (in_array($key, ['noindex_get', 'product_attribute_aliases'], true) && is_array($value)) {
             if (!array_is_list($value)) { throw new SettingsWriteException('Invalid stored settings list.'); }
@@ -112,6 +114,7 @@ final class SettingsFormState
     /** Normalize comparisons exactly like saves; invalid legacy ID text remains distinguishable from a repaired value. @since 1.4.0 */
     private static function normal(string $editor, string $key, mixed $input): mixed
     {
+        if ($editor === 'templates') { return TemplateSettings::comparisonValue($input); }
         if ($editor === 'configure') { return ConfigureSettings::validate([$key => $input])[$key]; }
         $parsed = str_ends_with($key, 'gtm_container_id') ? AnalyticsIdParser::parseGtmStrict($input) : AnalyticsIdParser::parseGa4Strict($input);
         return $parsed['invalid'] === [] ? implode(', ', $parsed['valid']) : ['invalid_input' => $input];

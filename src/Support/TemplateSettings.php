@@ -64,6 +64,22 @@ final class TemplateSettings
         return $keys;
     }
 
+    /** Supply the editor's existing literal defaults only for absent rows; saved empty/null values remain empty. @since 1.4.0 */
+    public static function defaults(array $keys): array
+    {
+        $defaults = [];
+        foreach ($keys as $key) {
+            $defaults[$key] = str_starts_with($key, 'sseo_meta_keywords_') ? '[*pagetitle*], [*longtitle*]' : '[*pagetitle*] - [(site_name)]';
+        }
+        return $defaults;
+    }
+
+    /** Compare browser newlines/NUL rendering and Core de-seeding without trimming or evaluating template text. @since 1.4.0 */
+    public static function comparisonValue(string $value): string
+    {
+        return str_replace(["\r\n", "\r", "\0"], ["\n", "\n", "\u{FFFD}"], \removeSanitizeSeed($value));
+    }
+
     /**
      * Validate the entire submission before any persistent or cache/config effect.
      *

@@ -69,7 +69,12 @@ class ManagerReturnLifecycleTest extends TestCase
         self::assertSame(1, $result['cookies']);
         self::assertSame('/shop/', $result['cookie_path']);
         self::assertSame([], $result['flash_new']);
-        if ($source === 'analytics-invalid') {
+        if ($source === 'templates-conflict') {
+            self::assertSame('sSeo::global.templates_conflict', $result['error']);
+            self::assertSame(['sseo_settings_draft' => ['templates' => ['sseo_meta_title_document_base' => 'Draft title']]], $result['old_input']);
+            self::assertSame('Concurrent title', $result['template_saved']);
+            self::assertSame(['_old_input', 'error'], $result['flash_old']);
+        } elseif ($source === 'analytics-invalid') {
             self::assertSame('sSeo::global.analytics_invalid_ids', $result['error']);
             self::assertSame('invalid-id', $result['old_input']['sseo_settings_draft']['analytics']['gtm_container_id']);
             self::assertSame(['_old_input', 'error'], $result['flash_old']);
@@ -81,7 +86,7 @@ class ManagerReturnLifecycleTest extends TestCase
     }
 
     /**
-     * Exercise each GET route and the actual analytics withInput failure branch.
+     * Exercise each GET route and actual Analytics validation/Templates conflict draft branches.
      *
      * @return array<array{string, string}> Editor lifecycle cases.
      * @since 1.4.0
@@ -90,7 +95,7 @@ class ManagerReturnLifecycleTest extends TestCase
     {
         return [['editor-templates', 'templates'], ['editor-configure', 'configure'],
             ['editor-analytics', 'analytics'], ['editor-robots', 'robots'], ['editor-llms', 'llms'],
-            ['analytics-invalid', 'analytics']];
+            ['analytics-invalid', 'analytics'], ['templates-conflict', 'templates']];
     }
 
     /**

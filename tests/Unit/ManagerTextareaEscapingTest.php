@@ -254,6 +254,7 @@ class ManagerTextareaEscapingTest extends TestCase
             $snapshot['input'] = $snapshot['content'];
             $data['fileSnapshots'] = [$data['key'] => $snapshot];
         }
+        if ($file === 'templatesTab.blade.php') { $data['settingsForm'] = ['input' => fixtureSettings()->values]; }
         extract($data, EXTR_SKIP);
         $level = ob_get_level();
         ob_start();
