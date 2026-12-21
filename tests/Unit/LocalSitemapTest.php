@@ -305,14 +305,15 @@ class LocalSitemapTest extends TestCase
     public function testCacheCannotCarryBroaderPolicyIntoANarrowerOne(bool $xmlReader): void
     {
         Context::$xmlReader = $xmlReader;
-        $this->file('allowed/part.xml', $this->urlset('https://example.test/allowed'));
+        $part = $this->file('allowed/part.xml', $this->urlset('https://example.test/allowed'));
         $outside = $this->file('outside/part.xml', $this->urlset('https://example.test/outside'));
         $index = $this->file('allowed/index.xml', $this->index(['part.xml', $outside]));
         Context::$directories = [$this->allowed, $this->root . '/outside'];
         self::assertSame(2, Probe::count($index));
         Context::$opened = [];
         self::assertSame(2, Probe::count($index));
-        self::assertSame([], Context::$opened);
+        self::assertSame([$index, $part, $outside], Context::$opened, 'Cache hits must revalidate current authorized file bytes.');
+        Context::$opened = [];
         Context::$directories = [$this->allowed];
         self::assertSame(1, Probe::count($index));
         self::assertNotContains($outside, Context::$opened);

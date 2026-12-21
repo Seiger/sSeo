@@ -39,7 +39,7 @@ class SitemapBudgetTest extends TestCase
     private array $previous;
 
     /**
-     * Isolate static fixture/cache state and record successful persistent writes.
+     * Isolate static state and record complete leaf counts with validated content versions.
      *
      * @since 1.4.0
      */
@@ -53,7 +53,10 @@ class SitemapBudgetTest extends TestCase
         $store = new ArrayStore();
         $cache = $this->getMockBuilder(Repository::class)->setConstructorArgs([$store])->onlyMethods(['forever'])->getMock();
         $cache->method('forever')->willReturnCallback(function ($key, $value) use ($store) {
-            $this->writes[] = $value;
+            self::assertSame(['digest', 'count'], array_keys($value));
+            self::assertMatchesRegularExpression('/\A[0-9a-f]{64}\z/', $value['digest']);
+            self::assertIsInt($value['count']);
+            $this->writes[] = $value['count'];
             return $store->forever($key, $value);
         });
         Cache::swap($cache);
@@ -316,11 +319,11 @@ class SitemapBudgetTest extends TestCase
         }
         file_put_contents($bad, $this->urlset('fixed'));
         self::assertSame(2, Probe::count($index));
-        self::assertSame([2], $this->writes);
+        self::assertSame([1, 1], $this->writes, 'Only complete urlset leaves are cached after the whole index succeeds.');
     }
 
     /**
-     * Separate cache identities by normalized limits, retaining complete zero counts.
+     * Separate cache identities by limits and revalidate bytes even for cached zero counts.
      *
      * @param bool $xmlReader Parser selection.
      * @since 1.4.0
@@ -338,13 +341,13 @@ class SitemapBudgetTest extends TestCase
         Context::$limits = [];
         Context::$opened = [];
         self::assertSame(1, Probe::count($index));
-        self::assertSame([], Context::$opened);
+        self::assertSame([$index, $this->root . '/part.xml'], Context::$opened);
         $empty = $this->file('empty.xml', '<urlset/>');
         self::assertSame(0, Probe::count($empty));
         (new ReflectionProperty(Sitemaper::class, 'runtime'))->setValue(null, []);
         Context::$opened = [];
         self::assertSame(0, Probe::count($empty));
-        self::assertSame([], Context::$opened);
+        self::assertSame([$empty], Context::$opened);
         self::assertSame([1, 0], $this->writes);
     }
 

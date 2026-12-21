@@ -12,16 +12,17 @@ use Illuminate\Support\Facades\Cache;
  */
 class Sitemaper
 {
-    /** @var array<string, int> Per-request counts keyed by canonical source and policy. */
+    /** @var array<string,array{digest:string,count:int}> Validated leaf counts per source/policy, checked against fresh bytes. */
     private static array $runtime = [];
 
     /**
-     * Count url entries, using policy-versioned runtime and persistent caches.
+     * Count current local leaves, using content-validated runtime and persistent caches.
      *
      * Root authorization precedes every cache lookup. An empty configured directory
      * list selects defined CMS base/storage directories; invalid config denies all.
-     * Index children are checked with one source policy and finite budget on a cache
-     * miss. Only a complete successful traversal enters either cache.
+     * Every source is staged under the shared budget on every call, including hits.
+     * Only an unchanged urlset can reuse its parsed count; indexes always traverse
+     * current children. No cache update occurs before the entire traversal succeeds.
      *
      * @param string $pathOrUrl Absolute local source path; URLs and wrappers are denied.
      * @return int Complete count across authorized children; zero for a denied/missing root.
@@ -36,24 +37,106 @@ class Sitemaper
         if ($path === null) {
             return 0;
         }
-        $key = 'pagesInSitemap.local.v2.' . hash('sha256', static::class . "\0" . $path . "\0" . $policy->fingerprint() . "\0" . $budget->fingerprint());
-        if (isset(self::$runtime[$key])) {
-            return self::$runtime[$key];
-        }
-        $cached = Cache::get($key);
-        $budget->checkTime();
-        if (is_int($cached) && $cached >= 0) {
-            return self::$runtime[$key] = $cached;
-        }
         $visited = [];
-        $count = 0;
-        foreach (static::walk($path, $policy, $visited, $budget) as $loc) {
+        $records = [];
+        $writes = [];
+        $count = static::countFile($path, $policy, $visited, $budget, $records, $writes);
+        $budget->checkTime();
+        foreach ($writes as $key => $record) { Cache::forever($key, $record); }
+        foreach ($records as $key => $record) { self::$runtime[$key] = $record; }
+        return $count;
+    }
+
+    /**
+     * Resolve/stage each unique source and reuse only a matching complete urlset count.
+     *
+     * Indexes are intentionally not cached: their current children must be admitted
+     * and fingerprinted even when the index bytes are unchanged. Deferred records
+     * prevent an incomplete traversal from populating either cache layer.
+     *
+     * @param string $source Raw root or decoded child loc.
+     * @param LocalSitemapPolicy $policy Shared local authority.
+     * @param array<string,true> $visited Canonical cycle/duplicate guard.
+     * @param SitemapBudget $budget Shared raw/inflated bytes, depth, files and time.
+     * @param array $records Runtime records admitted only after complete success.
+     * @param array $writes Persistent misses admitted only after complete success.
+     * @param string|null $parent Validated index path for relative children.
+     * @param int $depth Root-zero index depth.
+     * @return int Complete count for this unique file and its admitted descendants.
+     * @since 1.4.0
+     */
+    protected static function countFile(string $source, LocalSitemapPolicy $policy, array &$visited, SitemapBudget $budget,
+        array &$records, array &$writes, ?string $parent = null, int $depth = 0): int
+    {
+        $budget->checkTime();
+        $path = $policy->resolve($source, $parent);
+        $budget->checkTime();
+        if ($path === null || isset($visited[$path])) { return 0; }
+        $budget->enterFile($depth);
+        $visited[$path] = true;
+        $stream = static::stageLocal($path, $budget);
+        try {
+            $digest = static::fingerprint($stream, $budget);
+            $key = 'pagesInSitemap.local.v3.' . hash('sha256', static::class . "\0" . $path . "\0" . $policy->fingerprint()
+                . "\0" . $budget->fingerprint() . "\0" . (int)static::useXmlReader());
+            $cached = self::$runtime[$key] ?? null;
+            if (!self::matchingCount($cached, $digest)) { $cached = Cache::get($key); }
             $budget->checkTime();
-            $count++;
+            if (self::matchingCount($cached, $digest)) { $records[$key] = $cached; return $cached['count']; }
+            $count = 0;
+            $root = null;
+            foreach (static::parsedEntries($stream, $budget) as $entry) {
+                $budget->checkTime();
+                if ($entry['type'] === 'root') { $root = $entry['value']; }
+                elseif ($entry['type'] === 'url') { $count++; }
+                elseif ($entry['type'] === 'sitemap' && $entry['value'] !== '') {
+                    $count += static::countFile($entry['value'], $policy, $visited, $budget, $records, $writes, $path, $depth + 1);
+                }
+            }
+            $budget->checkTime();
+            if ($root === 'urlset') { $records[$key] = $writes[$key] = ['digest' => $digest, 'count' => $count]; }
+            return $count;
+        } finally { if (is_resource($stream)) { fclose($stream); } }
+    }
+
+    /**
+     * Validate a cache payload against bytes staged during this invocation.
+     *
+     * @param mixed $record Trusted-cache value, whose shape is still checked.
+     * @param string $digest Current staged XML fingerprint.
+     * @return bool Whether this version has a complete nonnegative urlset count.
+     * @since 1.4.0
+     */
+    private static function matchingCount(mixed $record, string $digest): bool
+    {
+        return is_array($record) && ($record['digest'] ?? null) === $digest
+            && is_int($record['count'] ?? null) && $record['count'] >= 0;
+    }
+
+    /**
+     * Fingerprint the bounded decompressed snapshot, then rewind it for parsing.
+     *
+     * These temporary-stream reads do not charge source bytes twice; staging has
+     * already charged raw and inflated input. Time checkpoints include hashing.
+     * No pathname is reopened between the fingerprint and parsing that snapshot.
+     *
+     * @param resource $stream Owned, fully staged local XML.
+     * @param SitemapBudget $budget Shared traversal deadline.
+     * @return string Content version independent of mtime, size or generation attempts.
+     * @since 1.4.0
+     */
+    protected static function fingerprint($stream, SitemapBudget $budget): string
+    {
+        $hash = hash_init('sha256');
+        while (!feof($stream)) {
+            $budget->checkTime();
+            $chunk = fread($stream, 8192);
+            if ($chunk === false || ($chunk === '' && !feof($stream))) { throw new SitemapReadException('temporary_stream'); }
+            hash_update($hash, $chunk);
         }
         $budget->checkTime();
-        Cache::forever($key, $count);
-        return self::$runtime[$key] = $count;
+        if (!rewind($stream)) { throw new SitemapReadException('temporary_stream'); }
+        return hash_final($hash);
     }
 
     /**
@@ -174,12 +257,39 @@ class Sitemaper
      */
     protected static function entries(string $path, SitemapBudget $budget): \Generator
     {
+        $stream = static::stageLocal($path, $budget);
+        try { yield from static::parsedEntries($stream, $budget); }
+        finally { if (is_resource($stream)) { fclose($stream); } }
+    }
+
+    /**
+     * Stage one authorized local source with the same raw/gzip accounting for all APIs.
+     *
+     * @param string $path Canonical file already admitted by LocalSitemapPolicy.
+     * @param SitemapBudget $budget Shared traversal accounting.
+     * @return resource Owned rewindable XML snapshot; caller closes it.
+     * @since 1.4.0
+     */
+    protected static function stageLocal(string $path, SitemapBudget $budget)
+    {
         $budget->checkTime();
         $source = static::openLocal($path);
         if ($source === false) {
             throw new SitemapReadException('source_read');
         }
-        $stream = SitemapInput::stage($source, str_ends_with(strtolower($path), '.gz'), $budget);
+        return SitemapInput::stage($source, str_ends_with(strtolower($path), '.gz'), $budget);
+    }
+
+    /**
+     * Parse only the supplied staged snapshot with the existing XML security/profile rules.
+     *
+     * @param resource $stream Already staged stream, owned by the caller.
+     * @param SitemapBudget $budget Shared deadline checked through both parsers.
+     * @return \Generator<array{type:string,value:string}> Root and direct URL/index entries.
+     * @since 1.4.0
+     */
+    protected static function parsedEntries($stream, SitemapBudget $budget): \Generator
+    {
         $reader = null;
         try {
             if (fstat($stream)['size'] === 0) {
@@ -286,9 +396,6 @@ class Sitemaper
         } finally {
             if ($reader !== null) {
                 $reader->close();
-            }
-            if (is_resource($stream)) {
-                fclose($stream);
             }
         }
     }
