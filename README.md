@@ -53,7 +53,7 @@ this plugin provides the tools you need for a competitive edge in the digital la
 
 ## Requirements
 - Evolution CMS **3.2.7+**
-- PHP **8.3+**
+- PHP **8.4+**
 - Composer **2.2+**
 - One of: **MySQL 8.0+** / **MariaDB 10.5+** / **PostgreSQL 10+** / **SQLite 3.25+**
 
