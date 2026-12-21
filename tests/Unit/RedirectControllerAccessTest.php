@@ -195,7 +195,7 @@ class RedirectControllerAccessTest extends TestCase
     /**
      * Persist a real row and clear cache only after insert for an authorized manager.
      *
-     * External targets retain the existing product behavior; URL policy is separate.
+     * External HTTP(S) targets remain valid under the shared stored-target policy.
      *
      * @since 1.4.0
      */
@@ -219,6 +219,118 @@ class RedirectControllerAccessTest extends TestCase
         self::assertSame(301, $record->type);
         self::assertSame('sSeo::partials.redirects.tableRow', Transport::$row[0]);
         self::assertSame($record->id, Transport::$row[1]['item']->getKey());
+    }
+
+    /**
+     * Bad target values return a fixed error before SQL, rendering or cache effects.
+     *
+     * @param mixed $target Raw form value, including non-string input.
+     * @since 1.4.0
+     */
+    #[DataProvider('invalidTargets')]
+    public function testInvalidTargetDoesNotQueryOrWrite(mixed $target): void
+    {
+        Context::$core = $this->core(true, 42, ['access_permissions', 'sseo.manage_redirects']);
+        Context::$core->expects(self::never())->method('clearCache');
+        Context::$request = Request::create('/sseo/aredirect', 'POST', [
+            'old_url' => 'alpha', 'new_url' => $target, 'redirect_type' => 301, 'site_key' => 'site-b',
+        ]);
+        $before = DB::table('s_redirects')->orderBy('id')->get()->toJson();
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $result = (new sSeoController())->addRedirect();
+        self::assertSame(['success' => false, 'message' => 'sSeo::global.invalid_redirect_target'], $result);
+        self::assertSame([], DB::getQueryLog());
+        DB::disableQueryLog();
+        self::assertSame($before, DB::table('s_redirects')->orderBy('id')->get()->toJson());
+        self::assertNull(Transport::$row);
+    }
+
+    /**
+     * Check the request-to-writer boundary independently of the pure parser suite.
+     *
+     * @return array<string, array{mixed}> Rejected form values.
+     * @since 1.4.0
+     */
+    public static function invalidTargets(): array
+    {
+        return ['missing' => [null], 'array' => [['/target']], 'number' => [42], 'boolean' => [true],
+            'empty' => [' '], 'scheme' => ['javascript:marker'], 'protocol relative' => ['//partner.test/'],
+            'credentials' => ['https://user@partner.test/'], 'raw newline' => ["/Target\r\nX: marker"],
+            'encoded newline' => ['/Target?x=%0d%0a'], 'backslash' => ['/\\partner.test/'],
+            'bad percent' => ['/bad%'], 'bad port' => ['https://partner.test:65536/']];
+    }
+
+    /**
+     * Accepted destinations preserve their opaque components and selected rule status.
+     *
+     * @param string $target Form reference.
+     * @param int|string $status Supported integer or HTML form spelling.
+     * @param string $expected Exact stored destination.
+     * @since 1.4.0
+     */
+    #[DataProvider('validTargets')]
+    public function testValidatedInsert(string $target, int|string $status, string $expected): void
+    {
+        Context::$core = $this->core(true, 42, ['access_permissions', 'sseo.manage_redirects']);
+        Context::$core->expects(self::once())->method('clearCache')->with('full');
+        Context::$request = Request::create('/sseo/aredirect', 'POST', [
+            'old_url' => '0', 'new_url' => $target, 'redirect_type' => $status,
+        ]);
+        self::assertTrue((new sSeoController())->addRedirect()['success']);
+        $record = DB::table('s_redirects')->where('old_url', '0')->first();
+        self::assertSame($expected, $record->new_url);
+        self::assertSame((int)$status, $record->type);
+        self::assertSame('all', $record->site_key);
+    }
+
+    /**
+     * Retain root/path-relative, zero, query/fragment and intended cross-origin rules.
+     *
+     * @return array<array{string, int|string, string}> Accepted request cases.
+     * @since 1.4.0
+     */
+    public static function validTargets(): array
+    {
+        return [['/New?x=Ab%2f+Y&x=2#Section', 301, '/New?x=Ab%2f+Y&x=2#Section'],
+            ['../New', '302', '../New'], ['0', '307', '0'], ['?Page=2', 302, '?Page=2'],
+            [' https://Partner.TEST/Offer?x=1&x=2#Part ', '301', 'https://Partner.TEST/Offer?x=1&x=2#Part'],
+            ['http://partner.test:8080/Offer', 307, 'http://partner.test:8080/Offer']];
+    }
+
+    /**
+     * Malformed companion fields must not trigger type warnings or database writes.
+     *
+     * @param array $override Invalid field/type override.
+     * @since 1.4.0
+     */
+    #[DataProvider('invalidFields')]
+    public function testMalformedRedirectFields(array $override): void
+    {
+        Context::$core = $this->core(true, 42, ['access_permissions', 'sseo.manage_redirects']);
+        Context::$core->expects(self::never())->method('clearCache');
+        Context::$request = Request::create('/sseo/aredirect', 'POST', array_replace([
+            'old_url' => 'new', 'new_url' => '/Target', 'redirect_type' => 302, 'site_key' => 'all',
+        ], $override));
+        DB::flushQueryLog(); DB::enableQueryLog();
+        self::assertFalse((new sSeoController())->addRedirect()['success']);
+        self::assertSame([], DB::getQueryLog());
+        DB::disableQueryLog();
+        self::assertSame(3, DB::table('s_redirects')->count());
+    }
+
+    /**
+     * Do not coerce arrays, booleans, floats or partial status strings into rules.
+     *
+     * @return array<array{array}> Malformed form payloads.
+     * @since 1.4.0
+     */
+    public static function invalidFields(): array
+    {
+        return [[['old_url' => []]], [['old_url' => 42]], [['old_url' => ' / ']],
+            [['site_key' => []]], [['site_key' => '']], [['redirect_type' => []]],
+            [['redirect_type' => true]], [['redirect_type' => 301.5]], [['redirect_type' => '301suffix']],
+            [['redirect_type' => 303]]];
     }
 
     /**

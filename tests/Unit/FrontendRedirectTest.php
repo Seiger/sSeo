@@ -135,6 +135,10 @@ class FrontendRedirectTest extends TestCase
         self::assertSame($result['worker'], $result['worker_survived']);
         self::assertSame($result['worker'], $result['worker_cleaned']);
         self::assertSame($result['worker'], $result['worker_next_request']);
+        if ($scenario === 'stored') {
+            self::assertSame(base64_encode($target), $result['stored_target']);
+            self::assertSame(1, $result['stored_count']);
+        }
     }
 
     /**
@@ -150,7 +154,10 @@ class FrontendRedirectTest extends TestCase
         yield 'same-host encoded query' => ['canonical', '/shop/Page?x=%0d%0aLocation%3Atest', 0, true, false, 'http://example.test/shop/Page.html?x=%0d%0aLocation%3Atest', 301];
         yield 'sessions disabled' => ['canonical', '/shop/Page', 0, false, false, 'http://example.test/shop/Page.html', 301];
         yield 'stored sessions disabled' => ['stored', '/Destination', 302, false, false, '/Destination', 302];
-        yield 'stored same-host opaque data' => ['stored', 'https://EXAMPLE.TEST/AbC?x=%0d&x=Ab%2F+Y', 307, true, false, 'https://EXAMPLE.TEST/AbC?x=%0d&x=Ab%2F+Y', 307];
+        yield 'stored same-host opaque data' => ['stored', 'https://EXAMPLE.TEST/AbC?x=%250d&x=Ab%2F+Y', 307, true, false, 'https://EXAMPLE.TEST/AbC?x=%250d&x=Ab%2F+Y', 307];
+        yield 'stored external fragment' => ['stored', 'https://Partner.TEST/Offer?x=Ab%2f+Y&x=2#Section', 301, true, false, 'https://Partner.TEST/Offer?x=Ab%2f+Y&x=2#Section', 301];
+        yield 'stored outer spaces' => ['stored', ' https://partner.test/Offer ', 302, true, false, 'https://partner.test/Offer', 302];
+        yield 'stored relative unicode' => ['stored', '/Київ?Page=2#Part', 307, true, false, '/Київ?Page=2#Part', 307];
         foreach ([301, 302, 307] as $status) {
             yield 'stored relative ' . $status => ['stored', '/Destination?x=1&x=2', $status, true, false, '/Destination?x=1&x=2', $status];
             yield 'stored external ' . $status => ['stored', 'https://partner.test/Offer?code=Ab%2F+X', $status, true, false, 'https://partner.test/Offer?code=Ab%2F+X', $status];
@@ -160,7 +167,7 @@ class FrontendRedirectTest extends TestCase
     }
 
     /**
-     * Core target rejections remain terminal and occur before session/header side effects.
+     * Direct Core target rejections remain terminal, independently of stored-rule policy.
      *
      * @param string $target Invalid stored target.
      * @since 1.4.0
@@ -168,7 +175,7 @@ class FrontendRedirectTest extends TestCase
     #[DataProvider('rejectedTargets')]
     public function testNativeCoreGuardsRemainInEffect(string $target): void
     {
-        $result = $this->runWorker('stored', $target, 302, true, false);
+        $result = $this->runWorker('direct', $target, 302, true, false);
         self::assertTrue($result['rejected']);
         self::assertFalse($result['continued']);
         self::assertSame([], $result['at_headers']);
@@ -186,6 +193,75 @@ class FrontendRedirectTest extends TestCase
         return ['scheme' => ['javascript:alert(0)'], 'protocol relative' => ['//partner.test/Offer'],
             'raw newline' => ["/Destination\r\nX: marker"], 'external encoded control' => ['https://partner.test/Offer?x=%0d']];
     }
+
+    /**
+     * Invalid legacy rules must continue 404 handling without emission or database repair.
+     *
+     * @param string $target Existing raw field.
+     * @param int $status Existing status, including unsupported legacy codes.
+     * @param bool $worker Whether supported request-scoped worker cleanup is active.
+     * @since 1.4.0
+     */
+    #[DataProvider('invalidLegacyRules')]
+    public function testInvalidLegacyRuleContinues(string $target, int $status, bool $worker): void
+    {
+        $result = $this->runWorker('stored', $target, $status, true, $worker);
+        self::assertFalse($result['rejected']);
+        self::assertTrue($result['continued']);
+        self::assertTrue($result['later_listener']);
+        self::assertSame([], $result['at_headers']);
+        self::assertSame([], $result['native_headers']);
+        self::assertSame(base64_encode($target), $result['stored_target']);
+        self::assertSame(1, $result['stored_count']);
+    }
+
+    /**
+     * Do not repair malformed values, reinterpret unsafe references or substitute a status.
+     *
+     * @return iterable<string, array{string, int, bool}> Legacy invalid rules.
+     * @since 1.4.0
+     */
+    public static function invalidLegacyRules(): iterable
+    {
+        foreach (['javascript:marker', '//partner.test/Offer', '/\\partner.test/Offer',
+            'https://user@partner.test/Offer', 'https://partner.test/Offer?x=%0d',
+            'https://EXAMPLE.TEST/AbC?x=%0d&x=Ab%2F+Y', '/Target?x=%00',
+            '/bad%', "\n/Target", "invalid\xff", '', ' '] as $index => $target) {
+            foreach ([false, true] as $worker) {
+                yield "target-$index/" . (int)$worker => [$target, 302, $worker];
+            }
+        }
+        foreach ([0, 303, 308, 999] as $status) {
+            yield "status-$status" => ['https://partner.test/Offer', $status, false];
+        }
+    }
+
+    /**
+     * Skipping a bad rule must retain the actual robots/llms file response below it.
+     *
+     * @param string $name Owned file to serve after skipping the invalid rule.
+     * @since 1.4.0
+     */
+    #[DataProvider('fileFallbacks')]
+    public function testInvalidLegacyRuleAllowsFileResponse(string $name): void
+    {
+        $result = $this->runWorker('file-' . $name, 'javascript:marker', 302, false, false);
+        self::assertFalse($result['rejected']);
+        self::assertSame([], $result['at_headers']);
+        self::assertSame(['Content-Type: text/plain'], $result['native_headers']);
+        self::assertSame('fixture ' . $name . '.txt', $result['file_output']);
+        self::assertTrue($result['file_unchanged']);
+        self::assertSame(base64_encode('javascript:marker'), $result['stored_target']);
+        self::assertSame(1, $result['stored_count']);
+    }
+
+    /**
+     * Cover both generated SEO text-file branches without starting an HTTP server.
+     *
+     * @return array<array{string}> File response names.
+     * @since 1.4.0
+     */
+    public static function fileFallbacks(): array { return [['robots'], ['llms']]; }
 
     /**
      * Trusted WWW origins do not bypass the core's stricter external URL guard.

@@ -73,6 +73,24 @@ namespace {
         'worker' => $activeWorker, 'worker_survived' => false, 'worker_cleaned' => false,
         'worker_next_request' => false, 'later_listener' => false, 'rejected' => false];
     $GLOBALS['sessionWrites'] = [];
+    $GLOBALS['storedConnection'] = null;
+    $GLOBALS['fileFixture'] = null;
+    if (in_array($scenario, ['file-robots', 'file-llms'], true)) {
+        $directory = tempnam(sys_get_temp_dir(), 'sseo-legacy-file-');
+        if ($directory === false || !unlink($directory) || !mkdir($directory)) {
+            throw new RuntimeException('Cannot allocate a legacy file fixture.');
+        }
+        $filename = $scenario === 'file-robots' ? 'robots.txt' : 'llms.txt';
+        $body = 'fixture ' . $filename;
+        $file = $directory . '/' . $filename;
+        if (file_put_contents($file, $body) !== strlen($body)) {
+            throw new RuntimeException('Cannot write the legacy file fixture.');
+        }
+        $GLOBALS['fileFixture'] = compact('directory', 'filename', 'file', 'body');
+        define('EVO_BASE_PATH', $directory . '/');
+        define('EVO_STORAGE_PATH', $directory . '/');
+        ob_start();
+    }
 
     /**
      * Retain session payloads in memory instead of writing to a site backend.
@@ -170,7 +188,7 @@ namespace {
          */
         public function __construct() {}
         /**
-         * Supply only registered origins and canonical path behavior to the actual listener.
+         * Supply registered origins, path behavior and the owned file fixture context.
          *
          * @param mixed $name CMS setting name.
          * @param mixed $default Fallback for unrelated settings.
@@ -180,6 +198,7 @@ namespace {
         public function getConfig($name = '', $default = null)
         {
             return ['valid_hostnames' => 'example.test', 'server_protocol' => 'http',
+                'check_sMultisite' => $GLOBALS['fileFixture'] !== null, 'site_key' => 'fixture',
                 'friendly_urls' => true, 'friendly_url_suffix' => '.html'][$name] ?? $default;
         }
         /**
@@ -225,6 +244,15 @@ namespace {
         $result['saves'] = count($GLOBALS['sessionWrites']);
         $result['payload'] = $GLOBALS['sessionWrites'] ? unserialize($GLOBALS['sessionWrites'][0], ['allowed_classes' => false]) : [];
         $result['native_headers'] = Context::$headers;
+        $connection = $GLOBALS['storedConnection'];
+        $result['stored_target'] = $connection === null ? null : base64_encode((string)$connection->table('s_redirects')->value('new_url'));
+        $result['stored_count'] = $connection === null ? 0 : $connection->table('s_redirects')->count();
+        if (($fixture = $GLOBALS['fileFixture']) !== null) {
+            $result['file_output'] = ob_get_clean();
+            $result['file_unchanged'] = file_get_contents($fixture['file']) === $fixture['body'];
+            unlink($fixture['file']);
+            rmdir($fixture['directory']);
+        }
         echo json_encode($result, JSON_THROW_ON_ERROR);
     });
     Context::$core = new LifecycleCore();
@@ -236,20 +264,26 @@ namespace {
     if ($scenario === 'canonical') {
         Context::$settings['seiger.settings.sSeo.manage_www'] = (int)$status;
     } else {
-        $app->instance('request', Request::create('http://example.test/missing'));
+        $path = $GLOBALS['fileFixture']['filename'] ?? 'missing';
+        $app->instance('request', Request::create('http://example.test/' . $path));
         $connection = new SQLiteConnection(new PDO('sqlite::memory:'));
+        $GLOBALS['storedConnection'] = $connection;
         $resolver = new ConnectionResolver(['fixture' => $connection]);
         $resolver->setDefaultConnection('fixture');
         Model::setConnectionResolver($resolver);
         $connection->statement('CREATE TABLE s_redirects (id INTEGER PRIMARY KEY, old_url TEXT, new_url TEXT, type INTEGER, site_key TEXT)');
-        $connection->table('s_redirects')->insert(['old_url' => $scenario === 'nomatch' ? 'other' : 'missing', 'new_url' => $target, 'type' => (int)$status, 'site_key' => 'all']);
-        $_SERVER['REQUEST_URI'] = '/missing';
+        $connection->table('s_redirects')->insert(['old_url' => $scenario === 'nomatch' ? 'other' : $path, 'new_url' => $target, 'type' => (int)$status, 'site_key' => 'all']);
+        $_SERVER['REQUEST_URI'] = '/' . $path;
     }
     eval('namespace Seiger\\sSeo\\Tests\\Fixtures\\OriginRedirect; ' . substr(file_get_contents(dirname(__DIR__, 2) . '/plugins/sSeoPlugin.php'), 5));
     $event = $scenario === 'canonical' ? 'evolution.OnLoadSettings' : 'evolution.OnPageNotFound';
     Event::listen($event, static function (): void { $GLOBALS['lifecycle']['later_listener'] = true; });
     try {
-        Event::dispatch($event, [[]]);
+        if ($scenario === 'direct') {
+            \Seiger\sSeo\Support\FrontendRedirect::send(Context::$core, $target, (int)$status, (string)EVO_SITE_URL);
+        } else {
+            Event::dispatch($event, [[]]);
+        }
         $GLOBALS['lifecycle']['continued'] = true;
     } catch (\EvolutionCMS\Runtime\RequestTerminated $exception) {
         $GLOBALS['lifecycle']['worker_survived'] = true;

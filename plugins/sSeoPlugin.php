@@ -13,6 +13,7 @@ use Seiger\sSeo\Models\sSeoModel as sSeoModel;
 use Seiger\sSeo\Support\FieldExtensions;
 use Seiger\sSeo\Support\FrontendRedirect;
 use Seiger\sSeo\Support\RedirectGuard;
+use Seiger\sSeo\Support\RedirectTarget;
 use Seiger\sSeo\Support\ResourceSeoAccess;
 use Seiger\sSeo\Support\TrustedOrigin;
 
@@ -262,8 +263,9 @@ Event::listen('evolution.OnLoadSettings', function($params) {
  *
  * Legacy manager entry points can raise this event before the HTTP request is
  * bound. Leave their error response to the caller instead of resolving request.
- * Stored redirects use the same CMS lifecycle as canonical redirects; file output
- * below retains its separate legacy transport.
+ * Stored targets are revalidated without mutating their records. Invalid targets
+ * or unsupported statuses continue normal 404/file handling; valid rules use the
+ * CMS redirect lifecycle. File output below retains its separate legacy transport.
  */
 Event::listen('evolution.OnPageNotFound', function () {
     if (!app()->bound('request')) {
@@ -276,8 +278,12 @@ Event::listen('evolution.OnPageNotFound', function () {
         $redirect = sRedirect::whereIn('site_key', [$siteKey, 'all'])->where('old_url', $requestUri)->first();
 
         if ($redirect) {
-            FrontendRedirect::send(evo(), (string)$redirect->new_url, (int)$redirect->type, (string)EVO_SITE_URL);
-            return;
+            $target = RedirectTarget::normalize($redirect->new_url);
+            $status = filter_var($redirect->type, FILTER_VALIDATE_INT);
+            if ($target !== null && in_array($status, [301, 302, 307], true)) {
+                FrontendRedirect::send(evo(), $target, $status, (string)EVO_SITE_URL);
+                return;
+            }
         }
     }
 

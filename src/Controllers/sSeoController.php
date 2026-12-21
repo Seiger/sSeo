@@ -27,6 +27,7 @@ use Seiger\sSeo\Support\SettingsWriteException;
 use Seiger\sSeo\Support\SeoTemplateAccess;
 use Seiger\sSeo\Support\SeoSettingsAccess;
 use Seiger\sSeo\Support\SeoRedirectAccess;
+use Seiger\sSeo\Support\RedirectTarget;
 use Seiger\sSeo\Support\TemplateSettings;
 use Seiger\sSeo\Support\ResourceSeoAccess;
 use Seiger\sSeo\Support\Sitemaper;
@@ -172,9 +173,9 @@ class sSeoController
     /**
      * Authorize redirect creation before inspecting input, querying rows or clearing cache.
      *
-     * Authorized requests retain existing field validation and duplicate detection
-     * for the selected site/all-sites scope. Creation returns an AJAX table-row
-     * fragment; this capability does not change the permitted target URL policy.
+     * Validate a relative or explicit HTTP(S) target and typed form fields before
+     * duplicate queries or writes. External origins remain an intentional capability
+     * of authorized redirect managers. Creation returns the existing AJAX row fragment.
      *
      * @return array{success: bool, message: string, html?: string} Existing AJAX result.
      * @throws AccessDeniedHttpException Without manager redirect access.
@@ -193,12 +194,23 @@ class sSeoController
             ];
         }
 
-        $item['site_key'] = $redirect['site_key'] ?? 'all';
-        $item['old_url'] = ltrim(trim($redirect['old_url'] ?? ''), '/');
-        $item['new_url'] = trim($redirect['new_url'] ?? '');
-        $item['type'] = intval($redirect['redirect_type'] ?? 302);
+        $target = RedirectTarget::normalize($redirect['new_url'] ?? null);
+        if ($target === null) {
+            return ['success' => false, 'message' => __('sSeo::global.invalid_redirect_target')];
+        }
+        $old = $redirect['old_url'] ?? null;
+        $site = $redirect['site_key'] ?? 'all';
+        $type = $redirect['redirect_type'] ?? 302;
+        if (!is_string($old) || !is_string($site) || $site === ''
+            || !in_array($type, [301, '301', 302, '302', 307, '307'], true)) {
+            return ['success' => false, 'message' => __('sSeo::global.error_empty_fields')];
+        }
+        $item['site_key'] = $site;
+        $item['old_url'] = ltrim(trim($old), '/');
+        $item['new_url'] = $target;
+        $item['type'] = (int)$type;
 
-        if (empty($item['old_url']) || empty($item['new_url']) || !in_array($item['type'], [301, 302, 307])) {
+        if ($item['old_url'] === '') {
             return [
                 'success' => false,
                 'message' => __('sSeo::global.error_empty_fields'),
