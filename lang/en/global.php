@@ -109,5 +109,6 @@
     'analytics_active_gtm' => 'Active GTM containers',
     'analytics_active_ga4' => 'Active GA4 IDs',
     'analytics_invalid_ids' => 'Invalid Analytics IDs: :ids',
+    'analytics_invalid_input' => 'Invalid Analytics fields or values. Submit text IDs for the displayed sites only.',
     'you_shure_delete_redirect' => 'Are you sure you want to delete the redirect from URI ":uri"? Be careful, the entry will be deleted permanently!',
 ];

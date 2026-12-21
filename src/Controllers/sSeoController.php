@@ -20,6 +20,7 @@ use Seiger\sMultisite\Models\sMultisite;
 use Seiger\sSeo\Facades\sSeo;
 use Seiger\sSeo\Models\sRedirect;
 use Seiger\sSeo\Support\AnalyticsIdParser;
+use Seiger\sSeo\Support\AnalyticsSettings;
 use Seiger\sSeo\Support\ConfigureSettings;
 use Seiger\sSeo\Support\DirectoryPolicy;
 use Seiger\sSeo\Support\DirectoryCreationException;
@@ -719,74 +720,47 @@ class sSeoController
     /**
      * Authorize global analytics writes before site queries, validation or PHP config I/O.
      *
-     * Approved requests retain strict GTM/GA4 validation and the existing per-site
-     * mapping; this capability does not introduce site-specific authorization.
+     * Allowlisted POST strings are prepared before ID parsing or config writing.
+     * Registered sites determine field names; partial updates retain omitted IDs.
+     * Invalid ID text returns the existing form error with POST-only old input;
+     * malformed fields/types return 422. This global capability adds no site ACL.
      *
      * @return RedirectResponse 303 to analytics GET, preserving validation input and flashes.
      * @throws AccessDeniedHttpException Without manager settings access.
+     * @throws UnprocessableEntityHttpException On invalid field/type or site context.
      */
     public function updateAnalytics()
     {
         if (!SeoSettingsAccess::allows(evo())) {
             throw new AccessDeniedHttpException();
         }
-        $updates = [];
-        $invalidTokens = [];
-
-        if (evo()->getConfig('check_sMultisite', false)) {
-            $sites = sMultisite::all();
-            if ($sites->isEmpty()) {
-                $rawGtm = (string)request()->get('gtm_container_id', '');
-                $rawGa4 = (string)request()->get('ga4_measurement_id', '');
-
-                $gtm = AnalyticsIdParser::parseGtmStrict($rawGtm);
-                $ga4 = AnalyticsIdParser::parseGa4Strict($rawGa4);
-
-                $invalidTokens = array_merge($invalidTokens, $gtm['invalid'], $ga4['invalid']);
-                $updates['gtm_container_id'] = implode(', ', $gtm['valid']);
-                $updates['ga4_measurement_id'] = implode(', ', $ga4['valid']);
-            } else {
-                foreach ($sites as $site) {
-                    $siteKey = (string)$site->key;
-                    if ($siteKey === '') continue;
-
-                    $rawGtm = (string)request()->get($siteKey . '_gtm_container_id', '');
-                    $rawGa4 = (string)request()->get($siteKey . '_ga4_measurement_id', '');
-
-                    $gtm = AnalyticsIdParser::parseGtmStrict($rawGtm);
-                    $ga4 = AnalyticsIdParser::parseGa4Strict($rawGa4);
-
-                    foreach ($gtm['invalid'] as $tok) {
-                        $invalidTokens[] = $siteKey . ': ' . $tok;
-                    }
-                    foreach ($ga4['invalid'] as $tok) {
-                        $invalidTokens[] = $siteKey . ': ' . $tok;
-                    }
-
-                    $updates[$siteKey . '_gtm_container_id'] = implode(', ', $gtm['valid']);
-                    $updates[$siteKey . '_ga4_measurement_id'] = implode(', ', $ga4['valid']);
-                }
-            }
-        } else {
-            $rawGtm = (string)request()->get('gtm_container_id', '');
-            $rawGa4 = (string)request()->get('ga4_measurement_id', '');
-
-            $gtm = AnalyticsIdParser::parseGtmStrict($rawGtm);
-            $ga4 = AnalyticsIdParser::parseGa4Strict($rawGa4);
-
-            $invalidTokens = array_merge($invalidTokens, $gtm['invalid'], $ga4['invalid']);
-            $updates['gtm_container_id'] = implode(', ', $gtm['valid']);
-            $updates['ga4_measurement_id'] = implode(', ', $ga4['valid']);
+        try { $prepared = AnalyticsSettings::validate(request()->post(), $this->analyticsSiteKeys()); }
+        catch (InvalidArgumentException $exception) {
+            throw new UnprocessableEntityHttpException(__('sSeo::global.analytics_invalid_input'), $exception);
         }
-
-        $invalidTokens = array_values(array_unique(array_filter(array_map('trim', $invalidTokens))));
-        if (!empty($invalidTokens)) {
+        if ($prepared['invalid'] !== []) {
             return $this->editorRedirect('sSeo.analytics')
-                ->withInput()
-                ->with('error', __('sSeo::global.analytics_invalid_ids', ['ids' => implode(', ', $invalidTokens)]));
+                ->withInput($prepared['input'])
+                ->with('error', __('sSeo::global.analytics_invalid_ids', ['ids' => implode(', ', $prepared['invalid'])]));
         }
+        return $this->saveSettings($prepared['updates'], 'sSeo.analytics');
+    }
 
-        return $this->saveSettings($updates, 'sSeo.analytics');
+    /**
+     * Resolve the same registered sites displayed by Analytics without casting their keys.
+     *
+     * Empty/disabled multisite retains the unprefixed editor. Malformed or duplicate
+     * stored keys are rejected by AnalyticsSettings rather than skipped or coerced.
+     *
+     * @return list<mixed> Raw server-owned site keys, validated before use.
+     * @since 1.4.0
+     */
+    protected function analyticsSiteKeys(): array
+    {
+        if (!evo()->getConfig('check_sMultisite', false)) { return []; }
+        $keys = [];
+        foreach (sMultisite::all() as $site) { $keys[] = $site->key ?? null; }
+        return $keys;
     }
 
     /**

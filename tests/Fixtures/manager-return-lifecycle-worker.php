@@ -106,10 +106,13 @@ sSeo::swap(new class {
 $mode = $argv[1] ?? '';
 $editor = str_starts_with($mode, 'editor-') ? substr($mode, strlen('editor-')) : null;
 $referer = $mode === 'external' || $editor !== null || $mode === 'analytics-invalid' ? 'https://other.test/shop/Backend/index.php' : null;
-$request = Request::create('https://example.test/shop/sseo/modulesave', 'POST', [
+$payload = [
     '_token' => 'fixture-current-token', 'sseo' => ['resource_id' => 42],
     'gtm_container_id' => 'invalid-id', 'ga4_measurement_id' => 'G-ABC123',
-], [], [], ['SCRIPT_NAME' => '/shop/index.php', 'SCRIPT_FILENAME' => '/fixture/index.php']);
+];
+if ($mode === 'analytics-invalid') { unset($payload['sseo']); }
+$request = Request::create('https://example.test/shop/sseo/modulesave', 'POST', $payload,
+    [], [], ['SCRIPT_NAME' => '/shop/index.php', 'SCRIPT_FILENAME' => '/fixture/index.php']);
 if ($referer !== null) { $request->headers->set('referer', $referer); }
 $container->instance('request', $request);
 Context::$request = $request;

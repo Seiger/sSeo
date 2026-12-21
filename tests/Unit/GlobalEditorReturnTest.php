@@ -144,7 +144,8 @@ class GlobalEditorReturnTest extends TestCase
         self::assertSame('sSeo::global.' . $message, $store->get($channel));
         self::assertSame($scenario === 'invalid' && $editor === 'analytics' ? ['_old_input', 'error'] : [$channel], $store->get('_flash.new'));
         if ($scenario === 'invalid' && $editor === 'analytics') {
-            self::assertSame(array_merge($payload, ['a' => '6', 'return_url' => 'https://other.test/']), $store->getOldInput());
+            $expectedInput = $payload; unset($expectedInput['_token']);
+            self::assertSame($expectedInput, $store->getOldInput());
             self::assertSame(['_old_input', 'error'], $store->get('_flash.new'));
         }
         if ($scenario === 'failure') {

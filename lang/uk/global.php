@@ -109,5 +109,6 @@
     'analytics_active_gtm' => 'Активні GTM контейнери',
     'analytics_active_ga4' => 'Активні GA4 ID',
     'analytics_invalid_ids' => 'Невалідні Analytics ID: :ids',
+    'analytics_invalid_input' => 'Некоректні поля або значення аналітики. Передавай текстові ID лише для показаних сайтів.',
     'you_shure_delete_redirect' => 'Ви дійсно хочете видалити редірект з URI "<b>:uri</b>"?<br> Будьте обережні, запис буде видалено назавжди!',
 ];
