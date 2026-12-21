@@ -19,6 +19,7 @@ function context() {
             success: (...args) => calls.push(['success', ...args]),
             error: (...args) => calls.push(['error', ...args]),
         },
+        evo: {lang: {error_internet_connection: 'Connection failed'}},
     });
     vm.runInContext(managerScript, sandbox, {filename: 'js/main.js', timeout: 1000});
     return {sandbox, calls};
@@ -47,14 +48,15 @@ for (const [name, message, escaped] of cases) {
     });
 
     test('both production AJAX error paths display text: ' + name, () => {
-        const statements = [...redirectView.matchAll(/alertify\.error\(window\.sSeo\.escapeHtml\(response\.message\)\);/g)];
+        const statements = [...redirectView.matchAll(/alertify\.error\(window\.sSeo\.escapeHtml\(response\?\.message \?\? evo\.lang\.error_internet_connection\)\);/g)];
         assert.equal(statements.length, 2, 'Create and delete errors must both escape the API message.');
         const {sandbox, calls} = context();
         sandbox.response = {message};
         for (const [statement] of statements) {
             vm.runInContext(statement, sandbox, {filename: 'redirect-error', timeout: 1000});
         }
-        assert.deepEqual(calls, [['error', escaped], ['error', escaped]]);
+        const expected = message == null ? 'Connection failed' : escaped;
+        assert.deepEqual(calls, [['error', expected], ['error', expected]]);
     });
 
     test('both production flash notifiers display text and keep the delay: ' + name, () => {

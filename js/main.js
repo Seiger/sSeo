@@ -157,40 +157,64 @@ window.sSeo.queueLucide = function queueLucide() {
 }
 
 /**
- * Makes a Fetch API call with robust error handling.
+ * Send a same-origin manager request using the current page's core CSRF token.
  *
- * @param {string} url - The endpoint URL.
- * @param {FormData|object|null} form - The form data or null.
+ * Mutations without a rendered token never reach fetch. Core refusal messages are
+ * returned as unsuccessful results; no failed mutation is retried automatically.
+ *
+ * @param {string} url - Same-origin endpoint URL, resolved against the document base.
+ * @param {FormData|string|null} form - Form data, an already encoded body, or null.
  * @param {string} [method='POST'] - HTTP method.
  * @param {string} [type='json'] - Response type: json, text, blob, formData, arrayBuffer.
+ * @param {HeadersInit} [headers={}] - Additional headers; the page token takes precedence.
  * @returns {Promise<any|null>} - Parsed response or null on failure.
+ * @since 1.4.0
  */
 window.sSeo.callApi = async function callApi(url, form = null, method = 'POST', type = 'json', headers = {}) {
     try {
-        const finalHeaders = {
-            'X-Requested-With': 'XMLHttpRequest',
-            ...headers
-        };
+        const target = new URL(url, document.baseURI || window.location.href);
+        if (target.origin !== window.location.origin) {
+            throw new Error('Manager requests must use the current origin.');
+        }
+        const requestMethod = method.toUpperCase();
+        const finalHeaders = new Headers(headers);
+        finalHeaders.set('X-Requested-With', 'XMLHttpRequest');
+        if (!['GET', 'HEAD', 'OPTIONS'].includes(requestMethod)) {
+            const token = document.querySelector('meta[name="csrf-token"]')?.content;
+            if (typeof token !== 'string' || token === '') {
+                throw new Error('Missing CSRF token. Reload the page and try again.');
+            }
+            finalHeaders.set('X-CSRF-TOKEN', token);
+        }
 
         let body = form;
 
-        if (form instanceof FormData && ['DELETE', 'PUT'].includes(method.toUpperCase())) {
+        if (form instanceof FormData && ['DELETE', 'PUT', 'PATCH'].includes(requestMethod)) {
             const jsonObject = {};
             for (const [key, value] of form.entries()) {
                 jsonObject[key] = value;
             }
             body = JSON.stringify(jsonObject);
-            finalHeaders['Content-Type'] = 'application/json';
+            finalHeaders.set('Content-Type', 'application/json');
         }
 
-        const response = await fetch(url, {
-            method,
+        const response = await fetch(target.href, {
+            method: requestMethod,
             cache: 'no-store',
-            headers: {'X-Requested-With': 'XMLHttpRequest'},
+            credentials: 'same-origin',
+            mode: 'same-origin',
+            redirect: 'error',
+            headers: finalHeaders,
             body
         });
 
         if (!response.ok) {
+            if (response.headers.get('Content-Type')?.includes('application/json')) {
+                const refusal = await response.json();
+                if (typeof refusal?.message === 'string') {
+                    return {success: false, message: refusal.message};
+                }
+            }
             if (response.status === 404) throw new Error('404, Not Found');
             if (response.status === 500) throw new Error('500, Internal Server Error');
             throw new Error(`HTTP error: ${response.status}`);

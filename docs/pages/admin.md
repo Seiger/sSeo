@@ -6,6 +6,18 @@ sidebar_position: 4
 
 # Admin UI
 
+## Manager session and CSRF
+
+sSeo keeps the host `mgr` session/authentication stack and explicitly attaches the Core `EvolutionCMS\Middleware\VerifyCsrfToken` guard to its routes. When `mgr` already contains that class, the router executes it once. The verified Evolution **3.5.12 / 3.6.x** configurations initialize and proxy the session before checking CSRF, then authorize the manager. Keep this ordering when customizing `mgr`; adding the guard does not replace session initialization, manager authentication or sSeo/resource permissions.
+
+All six write forms retain Blade `@csrf`. The manager layout also renders the current `csrf_token()` in an escaped meta tag. `sSeo.callApi()` sends that value as `X-CSRF-TOKEN` on mutations, including redirect creation and JSON DELETE. It uses the actual accumulated headers, declares the JSON content type when converting FormData, and keeps credentials on the current origin. Missing page tokens and external endpoint URLs stop before fetch; redirect responses are not followed or replayed.
+
+The Core compares credentials with the manager session token. Missing, malformed, incorrect or rotated tokens are refused before the write handler. A submitted `_token` field/query value takes precedence over the header; an explicitly invalid field is not rescued by a valid header. Ordinary navigation without a token remains available under its existing permissions. A valid token never grants a capability or resource-edit right.
+
+AJAX displays the Core's rejection message as escaped text. Reload the manager page after token expiration or session rotation and repeat the intended operation manually; sSeo does not retry mutations automatically. Transport/non-JSON failures also leave the redirect table unchanged. Publish the updated `assets/site/sseo.js` together with the PHP/templates, update any published view overrides and reload open manager tabs. No new configuration or database migration is required.
+
+These guarantees were tested offline against the pinned Core profiles, without a production session or HTTP server. Strict PHP 8.5/8.6 checks on Core **3.5.12** additionally require the null-action correction documented in [the test profile](https://github.com/Seiger/sSeo/blob/main/tests/ci/README.md); the tested 3.5 profile includes this one-line backport, while 3.6 does not need it. sSeo does not patch an installed Core automatically. Older Core patches, particularly versions before the stricter checks introduced in **3.5.8**, can have different behavior; use an updated Core rather than disabling CSRF validation. See the [official 3.5.8 migration guidance](https://evo.im/blog/releases/evolution-cms-3-5-8-manager-security-better-diagnostics-and-runtime-coverage.html).
+
 ## Dashboard
 - Last **sitemap generation** info (from Event Log)
 - Quick links to other tabs
@@ -68,7 +80,7 @@ Listing, adding and deleting redirect rules requires a manager login, manager ac
 
 After updating, run the package migrations. Migration `2026_12_17_000003_add_sseo_redirect_permission` registers **sSeo: manage redirects** under **Seiger packages**. Only the standard Administrator role (ID `1`), if present, receives the initial grant. Assign it explicitly to other trusted roles, then log out and log in again to refresh manager session permissions. Rerunning the migration preserves existing grants, revocations and custom metadata. Rollback removes only this capability and its grants, keeping settings/file/template rights and the shared group.
 
-The permission is global across all sites, including all-site rules. Existing search, sort, pagination, add/delete responses and target URL behavior are retained. It does not introduce separate site ACLs or a policy for external redirect targets. The existing host `mgr` middleware is retained; its session/CSRF configuration remains the host's responsibility.
+The permission is global across all sites, including all-site rules. Existing search, sort, pagination, add/delete responses and target URL behavior are retained. It does not introduce separate site ACLs or a policy for external redirect targets. The host retains responsibility for manager session/authentication configuration; sSeo explicitly includes the Core CSRF guard as described above.
 
 - Add/edit simple redirects: **Old URL** → **New URL** (301/302), per‑site (*sMultisite*).
 - Sort by fields.
@@ -154,7 +166,7 @@ Opening and saving **Configure** or **Analytics** requires a manager login, mana
 
 After updating, run the package migrations. Migration `2026_12_17_000002_add_sseo_settings_permission` registers **sSeo: manage settings and analytics** under **Seiger packages**. Only the standard Administrator role (ID `1`), if present, receives the initial grant. Assign it explicitly to other trusted roles, then log out and log in again to refresh manager session permissions. Rerunning the migration preserves existing grants, revocations and custom metadata. Rollback removes only this capability and its grants, keeping file/template rights and the shared group.
 
-Authorized requests retain the existing configuration fields, GTM/GA4 validation and per-site analytics mapping. This global capability does not provide separate access per site or permission to edit SEO templates or robots/llms. The existing host `mgr` middleware is retained; its session/CSRF configuration remains the host's responsibility.
+Authorized requests retain the existing configuration fields, GTM/GA4 validation and per-site analytics mapping. This global capability does not provide separate access per site or permission to edit SEO templates or robots/llms. The host retains responsibility for manager session/authentication configuration; sSeo explicitly includes the Core CSRF guard as described above.
 
 Toggle functions: WWW control, redirection, sitemap creation, GET name for pagination, list of $_GET parameters prohibited from indexing, elements on the page in the interface, etc.
 ![Configure](/img/admin/configure.jpg)

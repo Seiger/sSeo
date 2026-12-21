@@ -35,6 +35,10 @@ jobs:
           tools: composer:2.11.4, phpunit:11.5.58
       - name: Install compatible dependency profile
         run: |
+          if [ '${{ matrix.core.name }}' = '3.5.12' ]; then
+            git -C .test-core apply --check "$GITHUB_WORKSPACE/tests/ci/evolution35-csrf-null-action.patch"
+            git -C .test-core apply "$GITHUB_WORKSPACE/tests/ci/evolution35-csrf-null-action.patch"
+          fi
           composer update --working-dir=.test-core/core nesbot/carbon --with=nesbot/carbon:3.15.2 --minimal-changes --no-dev --no-scripts --no-plugins --no-interaction --no-progress --prefer-dist
           if [ -f .test-core/core/functions/patch-illuminate.php ]; then
             php .test-core/core/functions/patch-illuminate.php

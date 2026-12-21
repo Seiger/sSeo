@@ -1,13 +1,15 @@
 <?php
 
 use Illuminate\Support\Facades\Route;
+use EvolutionCMS\Middleware\VerifyCsrfToken;
 use Seiger\sSeo\Controllers\sSeoController;
 use Seiger\sSeo\Http\Middleware\ManageSeoFiles;
 use Seiger\sSeo\Http\Middleware\ManageSeoTemplates;
 use Seiger\sSeo\Http\Middleware\ManageSeoSettings;
 use Seiger\sSeo\Http\Middleware\ManageSeoRedirects;
 
-Route::middleware('mgr')->prefix('sseo/')->name('sSeo.')->group(function () {
+// Keep the core CSRF guard even when a host customizes mgr; the router deduplicates it.
+Route::middleware(['mgr', VerifyCsrfToken::class])->prefix('sseo/')->name('sSeo.')->group(function () {
     Route::get('dashboard', [sSeoController::class, 'dashboard'])->name('dashboard');
     Route::middleware(ManageSeoRedirects::class)->group(function () {
         Route::get('redirects', [sSeoController::class, 'redirects'])->name('redirects');

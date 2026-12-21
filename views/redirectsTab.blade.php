@@ -128,7 +128,7 @@
                         (async () => {
                             let response = await window.sSeo.callApi('{!!sSeo::route('sSeo.aredirect')!!}', formData);
 
-                            if (response.success === true) {
+                            if (response?.success === true) {
                                 redirectForm.reset();
                                 alertify.closeAll();
                                 alertify.success("@lang('sSeo::global.redirect_added')");
@@ -137,7 +137,7 @@
                                 tableBody.insertAdjacentHTML('afterbegin', response.html);
                                 window.sSeo.queueLucide();
                             } else {
-                                alertify.error(window.sSeo.escapeHtml(response.message));
+                                alertify.error(window.sSeo.escapeHtml(response?.message ?? evo.lang.error_internet_connection));
                             }
 
                             window.parent.document.getElementById('mainloader')?.classList.remove('show');
@@ -176,12 +176,12 @@
                             formData.append('id', id);
                             let response = await window.sSeo.callApi('{!!sSeo::route('sSeo.dredirect')!!}', formData, 'DELETE');
 
-                            if (response.success === true) {
+                            if (response?.success === true) {
                                 alertify.closeAll();
                                 alertify.success("@lang('sSeo::global.redirect_deleted')");
                                 document.getElementById(id)?.remove();
                             } else {
-                                alertify.error(window.sSeo.escapeHtml(response.message));
+                                alertify.error(window.sSeo.escapeHtml(response?.message ?? evo.lang.error_internet_connection));
                             }
 
                             window.parent.document.getElementById('mainloader')?.classList.remove('show');
