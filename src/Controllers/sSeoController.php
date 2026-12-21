@@ -41,6 +41,7 @@ use Seiger\sSeo\Support\SitemapReadException;
 use Seiger\sSeo\Support\SitemapXml;
 use Seiger\sSeo\Support\SitemapFileWriter;
 use Seiger\sSeo\Support\SitemapWriteException;
+use Seiger\sSeo\Support\SitemapGeneration;
 use Seiger\sSeo\Support\SitemapWriteBudget;
 use Seiger\sSeo\Support\SitemapWriteLimitExceeded;
 use Seiger\sSeo\Support\SitemapLimitExceeded;
@@ -1014,7 +1015,10 @@ class sSeoController
      *   their metadata like `lastmod`, `changefreq`, and `priority`.
      * - The sitemap file is saved as "sitemap.xml" in the base path of the MODX site.
      *
-     * @return void After checked atomic publication; resource queries do not form a transaction.
+     * Register before resource reads. Only the latest admitted attempt can publish;
+     * a failed newer attempt preserves published XML without reviving older work.
+     *
+     * @return void After publication or a nonfatal superseded skip; queries are not a transaction.
      * @throws InvalidArgumentException On an invalid configured destination.
      * @throws DirectoryCreationException On directory obstruction/creation failure.
      * @throws SitemapWriteException On checked file publication failure.
@@ -1022,6 +1026,7 @@ class sSeoController
     public function generateSitemap()
     {
         $file = $this->sitemapDestination();
+        $generation = $this->beginSitemapGeneration($file);
         $urls = [];
         $isLang = evo()->getConfig('check_sLang', false);
         $baseUrl = trim(evo()->getConfig('site_url', '/'), '/');
@@ -1124,7 +1129,7 @@ class sSeoController
             }
         }
 
-        $this->writeSitemap($file, array_values($urls));
+        $this->writeSitemapGeneration($generation, array_values($urls));
     }
 
     /**
@@ -1140,9 +1145,11 @@ class sSeoController
      *   their metadata like `lastmod`, `changefreq`, and `priority`.
      * - The sitemap file is saved as "sitemap.xml" in the storage path specific to the domain in a multisite setup.
      * - Destination validation precedes resource queries; checked publication failures propagate.
+     * - Registration precedes payload reads; refreshed site metadata must retain the same target.
+     * - A newer registration permanently supersedes this attempt even if that newer run fails.
      *
      * @param int $root The root ID for the specific multisite. If no multisite is found, it defaults to `0`.
-     * @return void
+     * @return void After publication or a nonfatal superseded skip.
      * @throws InvalidArgumentException On malformed site keys or unsafe destination paths.
      * @throws DirectoryCreationException When the site's storage directory cannot be created.
      * @throws SitemapWriteException On checked publication failure, preserving previous XML.
@@ -1150,15 +1157,18 @@ class sSeoController
     public function generateMultisiteSitemap(int $root = 0)
     {
         $urls = [];
-        $isLang = evo()->getConfig('check_sLang', false);
 
-        $domain = sMultisite::whereResource($root)->whereActive(1)->first();
-        if (empty($domain)) {
-            $domain = sMultisite::where('key', 'default')->first();
+        $domain = $this->sitemapDomain($root);
+        $file = $this->sitemapDestination($domain->key ?? '');
+        $generation = $this->beginSitemapGeneration($file);
+        // Refresh payload metadata after registration; the first read only selects a target.
+        $domain = $this->sitemapDomain($root);
+        $current = $this->sitemapDestination($domain->key ?? '');
+        if (PHP_OS_FAMILY === 'Windows' ? strcasecmp($current, $generation->file) !== 0 : $current !== $generation->file) {
+            throw new SitemapWriteException('Sitemap site selection changed during generation registration.');
         }
 
-        $file = $this->sitemapDestination($domain->key ?? '');
-
+        $isLang = evo()->getConfig('check_sLang', false);
         $baseUrl = trim(\Seiger\sMultisite\Facades\sMultisite::scheme(evo()->getConfig('server_protocol', 'https') . '://' . $domain->domain), '/');
 
         if ($domain->resource == 0) {
@@ -1278,7 +1288,7 @@ class sSeoController
             }
         }
 
-        $this->writeSitemap($file, array_values($urls));
+        $this->writeSitemapGeneration($generation, array_values($urls));
     }
 
     /**
@@ -1291,6 +1301,9 @@ class sSeoController
      * one site sitemap. Checked failures propagate to the caller; previous XML is
      * retained before replacement. Output URL/byte limits are checked before append
      * and before opening the publisher. No manager success flash is emitted here.
+     * Direct prepared arrays register as fresh work at publication time. Integrations
+     * collecting concurrently must beginSitemapGeneration() before reading resources
+     * and then use writeSitemapGeneration() to reject obsolete prepared snapshots.
      *
      * @param string $file Absolute configured root or one-segment site sitemap.xml.
      * @param array<array-key, mixed> $urls Raw entries; valid rows have loc and optional lastmod/changefreq/priority.
@@ -1301,6 +1314,34 @@ class sSeoController
      * @throws SitemapWriteException On checked publication failure.
      */
     public function writeSitemap(string $file, array $urls): void
+    {
+        $this->saveSitemap($file, $urls);
+    }
+
+    /**
+     * Publish a previously registered generation after the normal XML/budget checks.
+     *
+     * @param SitemapGeneration $generation Handle issued before resource collection.
+     * @param array<array-key,mixed> $urls Prepared generation rows.
+     * @return bool True on publication, false when a newer attempt superseded it.
+     * @throws SitemapWriteException On budget, coordination or publication failure.
+     * @since 1.4.0
+     */
+    public function writeSitemapGeneration(SitemapGeneration $generation, array $urls): bool
+    {
+        return $this->saveSitemap($generation->file, $urls, $generation);
+    }
+
+    /**
+     * Share serialization and finite output budgets across direct and registered writers.
+     *
+     * @param string $file Fixed trusted destination.
+     * @param array<array-key,mixed> $urls Complete input rows for this attempt.
+     * @param SitemapGeneration|null $generation Null for a direct prepared-data write.
+     * @return bool Whether XML was actually replaced; superseded work is a normal skip.
+     * @since 1.4.0
+     */
+    protected function saveSitemap(string $file, array $urls, ?SitemapGeneration $generation = null): bool
     {
         try {
             $header = '<?xml version="1.0" encoding="UTF-8"?>' . PHP_EOL
@@ -1321,11 +1362,48 @@ class sSeoController
                 }
             }
             $sitemap .= $footer;
-            $this->sitemapWriter()->publish($file, $sitemap);
+            $writer = $this->sitemapWriter();
+            if ($generation === null) { $writer->publish($file, $sitemap); return true; }
+            $published = $writer->publishGeneration($generation, $sitemap);
+            if (!$published) { error_log('sSeo sitemap generation skipped: superseded.'); }
+            return $published;
         } catch (InvalidArgumentException|DirectoryCreationException|SitemapWriteException $exception) {
             error_log('sSeo sitemap publication failed: ' . ($exception->getPrevious() ?? $exception)->getMessage());
             throw $exception;
         }
+    }
+
+    /**
+     * Admit a generation before resource reads; failures never replace existing XML.
+     *
+     * @param string $file Server-selected root/site sitemap path, never an HTTP token.
+     * @return SitemapGeneration New immutable generation handle.
+     * @throws SitemapWriteException On coordination failure; old XML is retained.
+     * @since 1.4.0
+     */
+    public function beginSitemapGeneration(string $file): SitemapGeneration
+    {
+        try { return $this->sitemapWriter()->begin($file); }
+        catch (InvalidArgumentException|DirectoryCreationException|SitemapWriteException $exception) {
+            error_log('sSeo sitemap registration failed: ' . ($exception->getPrevious() ?? $exception)->getMessage());
+            throw $exception;
+        }
+    }
+
+    /**
+     * Select the owning active site, falling back to the existing default record.
+     *
+     * Called once to locate the file and again after registration to refresh the
+     * payload metadata. A changed target fails rather than publishing to another file.
+     *
+     * @param int $root Server resource tree root.
+     * @return mixed Owning record or null, rejected by destination validation.
+     * @since 1.4.0
+     */
+    protected function sitemapDomain(int $root): mixed
+    {
+        $domain = sMultisite::whereResource($root)->whereActive(1)->first();
+        return empty($domain) ? sMultisite::where('key', 'default')->first() : $domain;
     }
 
     /**

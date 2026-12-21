@@ -12,12 +12,15 @@ use Throwable;
  * Candidate paths are matched lexically against configured/canonical anchors
  * before any candidate link can be resolved. The shared publisher then rejects
  * site/target/lock links and stages one complete replacement under a sidecar lock.
+ * Registered generations compare their stamp and replace XML under that same lock.
  * XML generation, crawl URL policy and resource authorization belong to callers.
  *
  * @since 1.4.0
  */
 class SitemapFileWriter extends AtomicSeoFileWriter
 {
+    private const STAMP_PREFIX = "sseo-generation-v1:";
+
     /**
      * Bind operator-owned roots and the existing directory creation mode.
      *
@@ -59,6 +62,9 @@ class SitemapFileWriter extends AtomicSeoFileWriter
      * targets. Configured-root aliases and their canonical spellings are accepted;
      * intermediate candidate site symlinks never become trusted roots. Revalidate
      * again in the shared write protocol after directory creation and locking.
+     * This direct API admits fresh work at publication time and invalidates pending
+     * handles; it cannot infer when externally prepared XML was collected. Async
+     * integrations must begin() before collection and use publishGeneration().
      *
      * @param string $file Absolute root sitemap or one-segment multisite sitemap.
      * @param string $xml Complete UTF-8 text already serialized by SitemapXml.
@@ -70,24 +76,113 @@ class SitemapFileWriter extends AtomicSeoFileWriter
      */
     public function publish(string $file, string $xml): void
     {
-        if (str_ends_with($file, '/') || str_ends_with($file, '\\')) {
-            throw new InvalidArgumentException('Sitemap target must be a file path.');
+        [$root, $key] = $this->locate($file);
+        $this->write($root, 'sitemap.xml', $xml, $key, $this->directoryMode);
+    }
+
+    /**
+     * Register a new attempt before collecting resources, under the stable file lock.
+     *
+     * The sidecar stamp, not wall-clock time or process lifetime, defines ordering.
+     * A successful registration invalidates every earlier token. It is never rolled
+     * back after query, serialization, budget or publication failures.
+     *
+     * @param string $file Allowed root or one-segment site sitemap path.
+     * @return SitemapGeneration Immutable handle for later fenced publication.
+     * @throws SitemapWriteException On coordination I/O failure; XML stays untouched.
+     * @since 1.4.0
+     */
+    public function begin(string $file): SitemapGeneration
+    {
+        [$root, $key] = $this->locate($file);
+        return $this->withFileLock($root, 'sitemap.xml', $key, $this->directoryMode,
+            function (string $path, $lock): SitemapGeneration { return new SitemapGeneration($path, $this->rotateStamp($lock)); });
+    }
+
+    /**
+     * Replace XML only when this attempt is still the latest successfully registered.
+     *
+     * Check and rename share the same lock, so registration cannot slip between
+     * them. Superseded work returns false without staging/replacing XML. Empty or
+     * damaged coordination data fails closed; a new begin() can repair it safely.
+     *
+     * @param SitemapGeneration $generation Handle obtained before resource collection.
+     * @param string $xml Complete validated/budgeted UTF-8 XML.
+     * @return bool True when published, false when superseded by another attempt.
+     * @throws SitemapWriteException On coordination or file publication failure.
+     * @since 1.4.0
+     */
+    public function publishGeneration(SitemapGeneration $generation, string $xml): bool
+    {
+        if (!self::accepts($xml)) { throw new InvalidArgumentException('Invalid sitemap XML text.'); }
+        [$root, $key] = $this->locate($generation->file);
+        return $this->withFileLock($root, 'sitemap.xml', $key, $this->directoryMode,
+            function (string $path, $lock) use ($generation, $xml): bool {
+                if (!$this->samePath($path, $generation->file)) { throw new InvalidArgumentException('Sitemap generation target changed.'); }
+                if (!$this->generationIo('rewind', $lock)) { throw new RuntimeException('Cannot read sitemap generation state.'); }
+                $state = $this->generationIo('stream_get_contents', $lock, 128);
+                if (!is_string($state) || !preg_match('/\Asseo-generation-v1:([0-9a-f]{64})\n\z/', $state, $matches)) {
+                    throw new RuntimeException('Invalid sitemap generation state.');
+                }
+                if ($matches[1] !== $generation->stamp) { return false; }
+                $this->replaceLocked($path, $xml);
+                return true;
+            });
+    }
+
+    /** Treat direct prepared-XML writes as new attempts under the publication lock. @since 1.4.0 */
+    protected function beforeReplace(string $path, $lock): void { $this->rotateStamp($lock); }
+
+    /**
+     * Store one fixed-size stamp on the locked inode without replacing the sidecar.
+     *
+     * Short writes, truncation, flush and sync are checked before admitting a token.
+     * A failed registration can invalidate older tokens but never modifies XML;
+     * no new generation is admitted until every operation succeeds.
+     *
+     * @param resource $lock Stable sidecar held exclusively by this process.
+     * @return string Newly registered opaque stamp.
+     * @since 1.4.0
+     */
+    private function rotateStamp($lock): string
+    {
+        $stamp = bin2hex(random_bytes(32));
+        $state = self::STAMP_PREFIX . $stamp . "\n";
+        if (!$this->generationIo('rewind', $lock)) { throw new RuntimeException('Cannot rewind sitemap generation state.'); }
+        for ($offset = 0, $length = strlen($state); $offset < $length; $offset += $written) {
+            $part = substr($state, $offset);
+            $written = $this->generationIo('fwrite', $lock, $part);
+            if (!is_int($written) || $written <= 0 || $written > strlen($part)) { throw new RuntimeException('Incomplete sitemap generation registration.'); }
         }
+        if (!$this->generationIo('ftruncate', $lock, strlen($state)) || !$this->generationIo('fflush', $lock)
+            || !$this->generationIo('fsync', $lock)) { throw new RuntimeException('Cannot persist sitemap generation registration.'); }
+        return $stamp;
+    }
+
+    /**
+     * Keep metadata failures injectable separately from existing XML transport seams.
+     *
+     * @param string $function Fixed native coordination function.
+     * @param mixed ...$arguments Native arguments.
+     * @return mixed Native result checked by the coordination protocol.
+     * @since 1.4.0
+     */
+    protected function generationIo(string $function, mixed ...$arguments): mixed { return parent::io($function, ...$arguments); }
+
+    /** Resolve a caller path to its trusted configured root and optional site key. @since 1.4.0 */
+    private function locate(string $file): array
+    {
+        if (str_ends_with($file, '/') || str_ends_with($file, '\\')) { throw new InvalidArgumentException('Sitemap target must be a file path.'); }
         $candidate = $this->localPath($file);
         foreach ($this->anchors($this->basePath) as $anchor) {
-            if ($this->samePath($candidate, rtrim($anchor, '/') . '/sitemap.xml')) {
-                $this->write($this->basePath, 'sitemap.xml', $xml, null, $this->directoryMode);
-                return;
-            }
+            if ($this->samePath($candidate, rtrim($anchor, '/') . '/sitemap.xml')) { return [$this->basePath, null]; }
         }
         foreach ($this->anchors($this->storagePath) as $anchor) {
             $prefix = rtrim($anchor, '/') . '/';
             if (!$this->samePath(substr($candidate, 0, strlen($prefix)), $prefix)) { continue; }
             $relative = substr($candidate, strlen($prefix));
             if (!preg_match('~\A([^/]+)/sitemap\.xml\z~', $relative, $matches)) { continue; }
-            $key = self::siteKey($matches[1]);
-            $this->write($this->storagePath, 'sitemap.xml', $xml, $key, $this->directoryMode);
-            return;
+            return [$this->storagePath, self::siteKey($matches[1])];
         }
         throw new InvalidArgumentException('Sitemap path is outside the configured root/site layouts.');
     }

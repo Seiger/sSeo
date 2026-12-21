@@ -3,6 +3,7 @@
 namespace Seiger\sSeo\Support;
 
 use ErrorException;
+use Closure;
 use InvalidArgumentException;
 use RuntimeException;
 use Throwable;
@@ -100,7 +101,8 @@ abstract class AtomicSeoFileWriter
      * Short writes are retried; false/zero write, flush, sync, mode, close or rename
      * failures leave the old destination intact. No copy/unlink replacement fallback
      * is permitted. Existing file modes are retained, new files use 0644 & ~umask.
-     * No read/require of file contents occurs. Same-key edits are last-writer-wins.
+     * No read/require of destination contents occurs. Direct edits are serialized;
+     * concrete policies may register generation state before replacement.
      *
      * @param mixed $root Explicit local CMS root.
      * @param string $filename Fixed filename allowed by the concrete file policy.
@@ -115,28 +117,67 @@ abstract class AtomicSeoFileWriter
      */
     public function write(mixed $root, string $filename, mixed $content, mixed $siteKey = null, mixed $directoryMode = null): void
     {
-        if (!self::accepts($content)) {
-            throw new InvalidArgumentException('Invalid SEO file content.');
-        }
+        if (!self::accepts($content)) { throw new InvalidArgumentException('Invalid SEO file content.'); }
+        $this->withFileLock($root, $filename, $siteKey, $directoryMode, function (string $path, $lock) use ($content): void {
+            $this->beforeReplace($path, $lock);
+            $this->replaceLocked($path, $content);
+        });
+    }
+
+    /**
+     * Resolve/create one trusted destination and hold its stable sidecar during a callback.
+     *
+     * Locks cover generation-state checks as well as file replacement. The callback
+     * must not open a second exclusive lock on the same path. Native failures use
+     * the concrete writer exception; path/directory failures retain their contract.
+     *
+     * @param mixed $root Explicit trusted CMS root.
+     * @param string $filename Concrete policy basename.
+     * @param mixed $siteKey Optional single site segment.
+     * @param mixed $directoryMode Raw directory permissions.
+     * @param Closure(string,resource):mixed $callback Operation under exclusive lock.
+     * @return mixed Callback result, including a deliberate non-publication result.
+     * @since 1.4.0
+     */
+    protected function withFileLock(mixed $root, string $filename, mixed $siteKey, mixed $directoryMode, Closure $callback): mixed
+    {
         $path = $this->destination($root, $filename, $siteKey);
         $lock = null;
-        $stream = null;
-        $temporary = null;
         try {
             $this->directoryPolicy()->ensure(dirname($path), $directoryMode);
-            // Revalidate after directory creation, then operate on the canonical parent.
             $path = $this->destination($root, $filename, $siteKey);
             $directory = realpath(dirname($path));
-            if ($directory === false || !is_writable($directory)) {
-                throw new RuntimeException('SEO file directory is not writable.');
-            }
+            if ($directory === false || !is_writable($directory)) { throw new RuntimeException('SEO file directory is not writable.'); }
             $path = $directory . DIRECTORY_SEPARATOR . $filename;
             $this->regular($path . '.lock');
             $lock = $this->io('fopen', $path . '.lock', 'c+b');
-            if ($lock === false || !$this->io('flock', $lock, LOCK_EX)) {
-                throw new RuntimeException('Cannot lock SEO file file.');
-            }
+            if ($lock === false || !$this->io('flock', $lock, LOCK_EX)) { throw new RuntimeException('Cannot lock SEO file.'); }
             $this->regular($path);
+            return $callback($path, $lock);
+        } catch (DirectoryCreationException|InvalidArgumentException $exception) {
+            throw $exception;
+        } catch (Throwable $exception) {
+            throw $this->writeFailure($exception);
+        } finally {
+            if (is_resource($lock)) { fclose($lock); }
+        }
+    }
+
+    /**
+     * Replace only the live file while its caller holds the stable sidecar lock.
+     *
+     * @param string $path Canonical, revalidated fixed destination.
+     * @param string $content Complete literal text.
+     * @return void After one checked rename; earlier failures retain the old file.
+     * @since 1.4.0
+     */
+    protected function replaceLocked(string $path, string $content): void
+    {
+        $directory = dirname($path);
+        $filename = basename($path);
+        $stream = null;
+        $temporary = null;
+        try {
             $permissions = is_file($path) ? $this->io('fileperms', $path) : (0644 & ~umask());
             if ($permissions === false || (is_file($path) && (!is_writable($path) || !($permissions & 0222)))) {
                 throw new RuntimeException('SEO file file is not writable.');
@@ -164,19 +205,21 @@ abstract class AtomicSeoFileWriter
             if (!$this->io('rename', $temporary, $path)) { throw new RuntimeException('Cannot replace SEO file file.'); }
             $temporary = null;
             clearstatcache(true, $path);
-        } catch (DirectoryCreationException|InvalidArgumentException $exception) {
-            throw $exception;
-        } catch (Throwable $exception) {
-            throw $this->writeFailure($exception);
         } finally {
-            try {
-                if (is_resource($stream)) { fclose($stream); }
-                if ($temporary !== null && is_file($temporary)) { unlink($temporary); }
-            } finally {
-                if (is_resource($lock)) { fclose($lock); }
-            }
+            if (is_resource($stream)) { fclose($stream); }
+            if ($temporary !== null && is_file($temporary)) { unlink($temporary); }
         }
     }
+
+    /**
+     * Allow a concrete writer to update coordination metadata under the same lock.
+     *
+     * @param string $path Canonical destination.
+     * @param resource $lock Exclusively locked stable sidecar.
+     * @return void Before staging; the text editors require no metadata.
+     * @since 1.4.0
+     */
+    protected function beforeReplace(string $path, $lock): void {}
 
     /** Supply the common mkdir/umask/error policy without changing existing modes. @since 1.4.0 */
     protected function directoryPolicy(): DirectoryPolicy { return new DirectoryPolicy(); }

@@ -139,13 +139,48 @@ class SitemapGeneratorsTest extends TestCase
             self::assertSame('max_bytes', $exception->limit);
         }
         self::assertSame('old sitemap', file_get_contents($path));
-        self::assertFileDoesNotExist($path . '.lock');
+        self::assertFileExists($path . '.lock');
+        self::assertMatchesRegularExpression('/\Asseo-generation-v1:[0-9a-f]{64}\n\z/', file_get_contents($path . '.lock'));
+        self::assertSame([], glob(dirname($path) . '/.*.tmp'));
         self::assertSame([], Context::$flash);
         self::assertCount(1, Context::$diagnostics);
     }
 
     /** @return array<string,array{string}> Config transport for each owning generator. @since 1.4.0 */
     public static function budgetGenerators(): array { return ['root' => ['root'], 'site' => ['site']]; }
+
+    /** Read payload metadata again after admission rather than reuse an earlier site snapshot. @since 1.4.0 */
+    public function testMultisiteRefreshesResourceTreeAfterRegistration(): void
+    {
+        $core = $this->createMock(Core::class);
+        $core->method('getConfig')->willReturnCallback(static fn ($key, $default = null) => $default);
+        $core->expects(self::once())->method('getChildIds')->with(99)->willReturn([]);
+        Context::$core = $core;
+        $controller = $this->controller(false, static function (): void {
+            Context::$sites[0] = (object)['key' => 'alpha', 'resource' => 99, 'domain' => 'new.example.test'];
+        });
+        $controller->generateMultisiteSitemap(42);
+        self::assertFileExists(EVO_STORAGE_PATH . 'alpha/sitemap.xml');
+        self::assertSame([], Context::$diagnostics);
+    }
+
+    /** A changed owning file fails before collecting resources and never retargets an admitted stamp. @since 1.4.0 */
+    public function testMultisiteRejectsTargetChangeAfterRegistration(): void
+    {
+        $this->core(true);
+        mkdir(EVO_STORAGE_PATH . 'alpha', 0700, true);
+        $path = EVO_STORAGE_PATH . 'alpha/sitemap.xml';
+        file_put_contents($path, 'previous complete sitemap');
+        $controller = $this->controller(false, static function (): void {
+            Context::$sites[0] = (object)['key' => 'beta', 'resource' => 99, 'domain' => 'new.example.test'];
+        });
+        try { $controller->generateMultisiteSitemap(42); self::fail('Expected changed target rejection'); }
+        catch (SitemapWriteException $exception) { self::assertStringContainsString('site selection changed', $exception->getMessage()); }
+        self::assertSame('previous complete sitemap', file_get_contents($path));
+        self::assertDirectoryDoesNotExist(EVO_STORAGE_PATH . 'beta');
+        self::assertSame([], Context::$flash);
+        self::assertSame([], glob(dirname($path) . '/.*.tmp'));
+    }
 
     /** Bind only configuration/tree reads used by the empty resource generators. @since 1.4.0 */
     private function core(bool $denyTreeRead = false): void
@@ -157,11 +192,18 @@ class SitemapGeneratorsTest extends TestCase
     }
 
     /** Keep real controller bodies and path policy; inject only a failed native rename. @since 1.4.0 */
-    private function controller(bool $fail = false): object
+    private function controller(bool $fail = false, ?\Closure $afterBegin = null): object
     {
-        $writer = new class(EVO_BASE_PATH, EVO_STORAGE_PATH, $fail) extends SitemapFileWriter {
+        $writer = new class(EVO_BASE_PATH, EVO_STORAGE_PATH, $fail, $afterBegin) extends SitemapFileWriter {
             /** Bind fixed owned roots and a deterministic publication fault. @since 1.4.0 */
-            public function __construct(string $base, string $storage, private bool $fail) { parent::__construct($base, $storage); }
+            public function __construct(string $base, string $storage, private bool $fail, private ?\Closure $afterBegin) { parent::__construct($base, $storage); }
+            /** Simulate a site-record change after real checked admission. @since 1.4.0 */
+            public function begin(string $file): \Seiger\sSeo\Support\SitemapGeneration
+            {
+                $generation = parent::begin($file);
+                if ($this->afterBegin !== null) { ($this->afterBegin)(); }
+                return $generation;
+            }
             /** Simulate rename returning false after all real staging operations. @since 1.4.0 */
             protected function io(string $function, mixed ...$arguments): mixed
             {
