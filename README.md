@@ -86,6 +86,18 @@ The Evo UI form and Livewire editors use the manager session CSRF token. Reload 
 
 SEO template snippets are disabled by default. Add only trusted snippet names to `template_snippet_allowlist` in `core/custom/config/seiger/settings/sSeo.php`. Both this list and `redirect_trusted_origins` are managed in the configuration file.
 
+## Redirects and canonical URLs
+
+Register the site host in `valid_hostnames` or enable its domain in sMultisite. To specify the allowed origins yourself, set `redirect_trusted_origins` in `core/custom/config/seiger/settings/sSeo.php` to a list such as `['https://example.com']`. A nonempty list replaces the CMS and sMultisite host lists. Without a matching origin, sSeo skips automatic redirects and omits automatic and relative canonical URLs. A valid explicit absolute HTTP or HTTPS canonical can still be used.
+
+Automatic redirects apply to GET and HEAD requests. Registered custom routes and `payment-callback` keep their original paths and query strings. You can adjust this behavior in the same settings file.
+
+- `redirect_skip_prefixes` skips automatic redirects entirely for matching paths, including protocol and WWW changes.
+- `redirect_preserve_prefixes` allows protocol and WWW changes while preserving the path and query string.
+- `force_lowercase` defaults to `false`. Set it to `true` only if you want sSeo to correct the case of CMS aliases when it can verify a public lowercase destination.
+
+Both prefix lists use paths relative to the site root, for example `['partner/return']`. For paginated pages, the canonical URL keeps the page path or the page number above 1 and drops unrelated query parameters.
+
 ## Testing
 
 Run from a source checkout with PHP 8.4+, PDO SQLite and Composer.

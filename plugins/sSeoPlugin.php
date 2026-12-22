@@ -4,9 +4,11 @@
  */
 
 use Illuminate\Support\Facades\Event;
-use Illuminate\Support\Str;
+use Seiger\sSeo\Support\FrontendRedirect;
 use Seiger\sSeo\Support\ManagerAccess;
+use Seiger\sSeo\Support\RedirectGuard;
 use Seiger\sSeo\Support\RedirectTarget;
+use Seiger\sSeo\Support\TrustedOrigin;
 use Seiger\sSeo\Support\ResourceSeoAccess;
 use Seiger\sSeo\Support\ResourceSeoPayload;
 use Seiger\sCommerce\Facades\sCommerce;
@@ -15,7 +17,11 @@ use Seiger\sSeo\Models\sRedirect;
 use Seiger\sSeo\Models\sSeoModel;
 
 /**
- * Correct url formatting
+ * Canonicalize safe frontend navigations only within a registered trusted origin.
+ *
+ * Proxy trust belongs to HttpFoundation; missing/unknown origins skip this redirect.
+ * Preserve custom routes and only correct document case for a verified public alias.
+ * The CMS owns session persistence, target guards and classic/worker termination.
  */
 Event::listen('evolution.OnLoadSettings', function($params) {
     if (!IN_MANAGER_MODE) {
@@ -26,121 +32,114 @@ Event::listen('evolution.OnLoadSettings', function($params) {
             return;
         }
 
-        // Skip SEO redirects for API endpoints (we don't want 301/302 canonicalization for APIs).
+        // Skip SEO redirects for non-GET/HEAD requests (a 301 drops the request body)
+        // and for API endpoints (we don't want 301/302 canonicalization for APIs).
         // - `SAPI_BASE_PATH` controls sApi base prefix (e.g. "rest")
         // - also exclude the conventional "/api/*" prefix used by other integrations
-        $apiBasePath = trim((string)env('SAPI_BASE_PATH', 'api'), '/');
-        $skipPrefixes = array_values(array_unique(array_filter([$apiBasePath, 'api'])));
-        if ($skipPrefixes !== []) {
-            $requestPath = (string)parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH);
-            if ($requestPath !== '' && EVO_BASE_URL !== '' && EVO_BASE_URL !== '/' && str_starts_with($requestPath, EVO_BASE_URL)) {
-                $requestPath = trim($requestPath, EVO_BASE_URL);
-            }
-            $requestPath = trim($requestPath, '/');
-
-            foreach ($skipPrefixes as $prefix) {
-                if ($requestPath === $prefix || str_starts_with($requestPath, $prefix . '/')) {
-                    return;
-                }
-            }
+        // - `redirect_skip_prefixes` setting adds more prefixes (e.g. "mcp" for eMCP)
+        $skipPrefixes = array_merge(
+            [(string)env('SAPI_BASE_PATH', 'api'), 'api'],
+            (array)config('seiger.settings.sSeo.redirect_skip_prefixes', [])
+        );
+        $method = strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET');
+        if (RedirectGuard::shouldSkip(
+            $method,
+            (string)($_SERVER['REQUEST_URI'] ?? ''),
+            (string)EVO_BASE_URL,
+            $skipPrefixes
+        )) {
+            return;
         }
 
-        $redirect = false;
-        // Check protocol
-        $requestProtocol = $_SERVER['HTTP_X_FORWARDED_PROTO'] ?? $_SERVER['REQUEST_SCHEME'] ?? '';
-        $requestProtocol = trim(explode(',', (string)$requestProtocol)[0] ?? '');
-        if ($requestProtocol === '') {
-            $requestProtocol = (
-                (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ||
-                (string)($_SERVER['SERVER_PORT'] ?? '') === '443'
-            ) ? 'https' : 'http';
+        $origin = TrustedOrigin::resolve(
+            $_SERVER,
+            TrustedOrigin::configured(evo()->getConfig(...), config('seiger.settings.sSeo.redirect_trusted_origins', [])),
+            (int)config('seiger.settings.sSeo.manage_www', 0)
+        );
+        if ($origin === null) {
+            return;
         }
+        $redirect = $origin['redirect'];
+        $url = $origin['origin'];
 
-        $url = $requestProtocol;
-        if ($url != evo()->getConfig('server_protocol')) {
-            $redirect = true;
-            $url = evo()->getConfig('server_protocol', 'http');
-        }
-        $url .= '://';
-
-        // Check www
-        $domen = $_SERVER['HTTP_HOST'];
-        if (config('seiger.settings.sSeo.manage_www', 0) > 0) {
-            if (str_starts_with($domen, 'www.')) {
-                if (config('seiger.settings.sSeo.manage_www', 0) == 1) {
-                    $domen = ltrim($domen, 'www.');
-                    $redirect = true;
-                }
-            } else {
-                if (config('seiger.settings.sSeo.manage_www', 0) == 2) {
-                    $domen = 'www.' . $domen;
-                    $redirect = true;
-                }
-            }
-        }
-
-        // Check domen
-        $url .= $domen;
-
-        // Check request slashes count
         $requestUri = $_SERVER['REQUEST_URI'];
-        if (preg_match("/(\/){2,}/", $requestUri)) {
-            $requestUriArr = explode('/', $requestUri);
-            $requestUriArr = array_diff($requestUriArr, ['']);
-            $requestUri = implode('/', $requestUriArr);
-            if (strpos($requestUri,"/")) {
-                $requestUri = '/'.$requestUri;
+
+        $origins = [[$origin['request_scheme'], $origin['request_authority']]];
+        if ($redirect) {
+            $origins[] = [$origin['scheme'], $origin['authority']];
+        }
+        $preservePrefixes = (array)config('seiger.settings.sSeo.redirect_preserve_prefixes', []);
+        $routes = app()->bound('router') ? app('router')->getRoutes() : null;
+        $base = (string)EVO_BASE_URL;
+        $preserveUri = RedirectGuard::preserveUri($method, $requestUri, $base, $origins, $preservePrefixes, $routes);
+
+        [$path, $query] = array_pad(explode('?', $requestUri, 2), 2, null);
+        $path = RedirectGuard::collapseSlashes($path);
+        $friendly = evo()->getConfig('friendly_urls', false);
+        $root = rtrim($base, '/') . '/';
+        $controller = $root . 'index.php';
+
+        // Only strip the installation's front controller. Check the resulting route before changing its URI.
+        if (!$preserveUri && $friendly && ($path === $controller || str_starts_with($path, $controller . '/'))) {
+            $path = $root . ltrim(substr($path, strlen($controller)), '/');
+            if (RedirectGuard::shouldSkip($method, $path, $base, $skipPrefixes)) {
+                return;
             }
-            $redirect = true;
+            $preserveUri = RedirectGuard::preserveUri($method, $path, $base, $origins, $preservePrefixes, $routes);
         }
 
-        // Check request path uppercase letters
-        if (preg_match_all("/[A-Z]/", $requestUri)) {
-            $requestUriArr = explode('?', $requestUri);
-            if (preg_match_all("/[A-Z]/", $requestUriArr[0])) {
-                $requestUriArr[0] = Str::lower($requestUriArr[0]);
-                $requestUri = implode('?', $requestUriArr);
-                $redirect = true;
-            }
-        }
+        if (!$preserveUri) {
+            if ($friendly) {
+                $suffix = (string)evo()->getConfig('friendly_url_suffix', '');
+                $langIndex = evo()->getConfig('check_sLang', false) ? $root . evo()->getLocale() . '/' : '';
+                if ($path !== $root && $path !== rtrim($root, '/') && RedirectGuard::needsSuffix($path, $suffix, $langIndex)) {
+                    $path .= $suffix;
+                }
 
-        // Check request end
-        if ($requestUri != '/' && evo()->getConfig('friendly_urls', false) && trim(evo()->getConfig('friendly_url_suffix', ''))) {
-            $requestUriArr = explode('?', $requestUri);
-            $langIndex = '';
-
-            if (evo()->getConfig('check_sLang', false)) {
-                $langIndex = '/' . evo()->getLocale() . '/';
+                // The final spelling (including the suffix) can belong to a different route.
+                if (config('seiger.settings.sSeo.force_lowercase', false) === true && preg_match('/[A-Z]/', $path)) {
+                    $candidate = RedirectGuard::lowercaseDocumentPath(evo(), $path, $base, $suffix);
+                    if ($candidate !== null && !RedirectGuard::shouldSkip($method, $candidate, $base, $skipPrefixes)
+                        && !RedirectGuard::preserveUri($method, $candidate, $base, $origins, $preservePrefixes, $routes)) {
+                        $path = $candidate;
+                    }
+                }
             }
 
-            if ($requestUriArr[0] != $langIndex && !str_ends_with($requestUriArr[0], evo()->getConfig('friendly_url_suffix', ''))) {
-                $requestUriArr[0] = $requestUriArr[0] . evo()->getConfig('friendly_url_suffix', '');
-                $requestUri = implode('?', $requestUriArr);
-                $redirect = true;
+            $requestUri = $path;
+            if ($query !== null) {
+                $clean = RedirectGuard::withoutTracking($query);
+                if ($clean !== '' || $query === '') {
+                    $requestUri .= '?' . $clean;
+                }
             }
+            $redirect = $redirect || $requestUri !== $_SERVER['REQUEST_URI'];
         }
 
         $url .= $requestUri;
 
-        // Remove index.php
-        if (evo()->getConfig('friendly_urls', false) && Str::contains($url, 'index.php')) {
-            $redirect = true;
-            $url = str_replace('index.php', '', $url);
-        }
-
         // Check redirect
         if ($redirect) {
-            header("HTTP/1.1 301 Moved Permanently");
-            header("Location: " . $url);
-            die;
+            FrontendRedirect::send(evo(), $url, 301, (string)EVO_SITE_URL);
+            return;
         }
     }
 });
 
 /**
- * Page Not Found logics
+ * Handle frontend redirects and generated SEO files during a normal web request.
+ *
+ * Legacy manager entry points can raise this event before the HTTP request is
+ * bound. Leave their error response to the caller instead of resolving request.
+ * Stored targets are revalidated without mutating their records. Invalid targets
+ * or unsupported statuses continue normal 404/file handling; valid rules use the
+ * CMS redirect lifecycle. File output below retains its separate legacy transport.
  */
 Event::listen('evolution.OnPageNotFound', function () {
+    if (!app()->bound('request')) {
+        return;
+    }
+
     if (config('seiger.settings.sSeo.redirects_enabled', 0) == 1) {
         $requestUri = trim(parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH), '/');
         $siteKey = evo()->getConfig('check_sMultisite', false) ? evo()->getConfig('site_key', 'default') : 'all';
@@ -150,8 +149,8 @@ Event::listen('evolution.OnPageNotFound', function () {
             $target = RedirectTarget::normalize($redirect->new_url);
             $status = filter_var($redirect->type, FILTER_VALIDATE_INT);
             if ($target !== null && in_array($status, [301, 302, 307], true)) {
-                header('Location: ' . $target, true, $status);
-                exit;
+                FrontendRedirect::send(evo(), $target, $status, (string)EVO_SITE_URL);
+                return;
             }
         }
     }
