@@ -12,6 +12,7 @@ use Seiger\sSeo\Models\sSeoModel;
 use Seiger\sSeo\Support\AnalyticsIdParser;
 use Seiger\sSeo\Support\CanonicalUrl;
 use Seiger\sSeo\Support\FastTagParser;
+use Seiger\sSeo\Support\FieldExtensions;
 use Seiger\sSeo\Support\TrustedOrigin;
 use Seiger\sSeo\Support\MetaBuilder;
 use InvalidArgumentException;
@@ -495,6 +496,8 @@ class sSeo
      * and registered domain selection are checked before any SEO query or write.
      * Unknown schema columns never become writable. JSON is stored as validated
      * literal text, with model events, casts on read and ordinary timestamps retained.
+     * Repeated translation events skip unchanged articles. Clear cached metadata
+     * after the transaction so the next preview reflects the committed values.
      *
      * @param mixed $data Identity plus server-recognized language groups.
      * @return void After all groups commit, or immediately for empty field groups.
@@ -530,9 +533,96 @@ class sSeo
                     else { $item->{$field} = $value; }
                 }
                 if ($json !== []) { $item->setRawAttributes(array_replace($item->getAttributes(), $json)); }
+                // sArticles passes the full modal state again for each translated content save.
+                if ($row['resource_type'] === 'article' && $item->exists && !$item->isDirty()) {
+                    continue;
+                }
                 if (!$item->save()) { throw new \RuntimeException('Resource SEO save was rejected.'); }
             }
         });
+        $this->document = null;
+    }
+
+    /**
+     * Load editor values for an authorized resource without trusting form identities.
+     *
+     * Document and article parents determine the site when the caller provides no
+     * selection. Products follow the current storefront. Keep the selected identity
+     * even when the visible data comes from a shared row.
+     *
+     * @param list<string> $languages Locales requested by the owning editor.
+     * @return array<string, array<string, mixed>> Fields keyed by the form language.
+     * @since 2.0.0
+     */
+    public function resourceSeoFields(int $id, string $type, array $languages, ?string $domainKey = null): array
+    {
+        if ($id <= 0 || !in_array($type, ['document', 'article', 'product'], true) || !$languages) {
+            return [];
+        }
+        [$configured, $default] = $this->resourceSeoLanguages();
+        foreach ($languages as $lang) {
+            if (!is_string($lang) || ($lang !== 'base' && !in_array($lang, $configured, true))) {
+                return [];
+            }
+        }
+
+        if ($domainKey !== null && $domainKey !== '') {
+            if (!in_array($domainKey, $this->resourceSeoDomains(), true)) {
+                return [];
+            }
+        } elseif ($type === 'product') {
+            $domainKey = (string)evo()->getConfig('site_key', 'default');
+            if (!in_array($domainKey, $this->resourceSeoDomains(), true)) {
+                $domainKey = 'default';
+            }
+        } else {
+            $domainKey = $this->resourceSeoFallbackDomain($id, $type);
+        }
+
+        $rows = $this->seoRows($id, $type, $languages, $default, $domainKey);
+        foreach ($rows as $lang => $row) {
+            $rows[$lang] = FieldExtensions::identify($row, $id, $type, $domainKey);
+            $rows[$lang]['lang'] = $lang;
+        }
+        return $rows;
+    }
+
+    /**
+     * Fetch all requested translations in one query. Prefer the selected site, then
+     * the shared site. Only the default locale can inherit a legacy base row.
+     *
+     * @param list<string> $languages Requested form or frontend language keys.
+     * @return array<string, array<string, mixed>> Stored SEO values or an empty row per locale.
+     * @since 2.0.0
+     */
+    private function seoRows(int $id, string $type, array $languages, string $default, string $domain): array
+    {
+        $locales = [];
+        foreach ($languages as $lang) {
+            $locales[$lang] = $lang === 'base' || $lang === $default ? array_unique([$default, 'base']) : [$lang];
+        }
+        $sites = array_unique([$domain, 'default']);
+        $wanted = array_unique(array_merge(...array_values($locales)));
+        $rows = sSeoModel::query()->where('resource_id', $id)->where('resource_type', $type)
+            ->whereIn('domain_key', $sites)->whereIn('lang', $wanted)
+            ->get();
+        $index = [];
+        foreach ($rows as $row) {
+            $index[$row->domain_key][$row->lang] = $row;
+        }
+        $result = [];
+        foreach ($locales as $lang => $candidates) {
+            $result[$lang] = [];
+            foreach ($sites as $site) {
+                foreach ($candidates as $candidate) {
+                    if (isset($index[$site][$candidate])) {
+                        $result[$lang] = $index[$site][$candidate]->makeHidden(['created_at', 'updated_at'])->toArray();
+                        break 2;
+                    }
+                }
+            }
+        }
+        return $result;
     }
 
     /** Return configured language values without enabling request-supplied locales. @since 1.4.0 */
@@ -665,46 +755,34 @@ class sSeo
     }
 
     /**
-     * Retrieves and caches the document data for the current request.
+     * Cache metadata only for the current site, language, resource type and ID.
      *
-     * This method fetches the document details from the `sSeoModel` based on the
-     * current `resource_id` and `resource_type`. If no corresponding entry is found
-     * in the database, it falls back to `evo()->documentObject`.
+     * Reuse the editor's row selection without loading inactive translations.
+     * Keep the CMS document values and JSON casts, excluding SEO timestamps.
      *
-     * The result is cached in `$this->document` to avoid redundant database queries.
-     *
-     * @return array The document data merged with `evo()->documentObject` if found in `sSeoModel`, otherwise returns `evo()->documentObject` as is.
+     * @return array<string, mixed> Document and SEO values for the current render.
      */
     private function getDocument()
     {
         $lang = evo()->getConfig('lang', 'base');
-        if ($this->document === null || !isset($this->document['lang']) || $this->document['lang'] !== $lang) {
-            $domainKey = evo()->getConfig('site_key', 'default');
-
-            if (in_array(evo()->documentObject['type'] ?? '', ['product'])) {
-                $domainKey = 'default';
-            }
-
-            $document = sSeoModel::where('resource_id', intval(evo()->documentObject['id'] ?? 0))
-                ->where('resource_type', evo()->documentObject['type'] ?? '')
-                ->where('domain_key', $domainKey)
-                ->where('lang', $lang)
-                ->first()?->toArray();
-
-            if (is_array($document) && count($document)) {
-                $this->document = array_merge($document, evo()->documentObject);
-            } else {
-                $this->document = evo()->documentObject;
-            }
-
+        $domainKey = (string)evo()->getConfig('site_key', 'default') ?: 'default';
+        $id = (int)(evo()->documentObject['id'] ?? 0);
+        $type = (string)(evo()->documentObject['type'] ?? 'document');
+        if ($this->document === null || ($this->document['lang'] ?? null) !== $lang
+            || ($this->document['domain_key'] ?? 'default') !== $domainKey
+            || (int)($this->document['id'] ?? 0) !== $id || ($this->document['type'] ?? 'document') !== $type) {
+            $default = evo()->getConfig('check_sLang', false) ? sLang::langDefault() : 'base';
+            $values = $id > 0 ? $this->seoRows($id, $type, [$lang], $default, $domainKey)[$lang] : [];
+            $this->document = array_merge($values, evo()->documentObject);
             $this->document['lang'] = $lang;
+            $this->document['domain_key'] = $domainKey;
 
             if (empty($this->document['resource_type'] ?? '')) {
                 $this->document['resource_type'] = evo()->documentObject['type'] ?? 'custom';
             }
 
             if (evo()->getConfig('check_sCommerce', false)) {
-                if ($this->document['type'] ?? '' == 'document') {
+                if (($this->document['type'] ?? '') === 'document') {
                     $catalogRoot = (int)sCommerce::config('basic.catalog_root' . $domainKey, sCommerce::config('basic.catalog_root', 0));
                     if ($catalogRoot > 0) {
                         $catPages = array_merge([$catalogRoot], evo()->getChildIds($catalogRoot));
@@ -737,7 +815,7 @@ class sSeo
             foreach ($this->document as $k => $v) {
                 if (str_starts_with($k, $lang . '_')) {
                     unset($this->document[$k]);
-                    $this->document[ltrim($k, $lang . '_')] = $v;
+                    $this->document[substr($k, strlen($lang) + 1)] = $v;
                 }
             }
         }

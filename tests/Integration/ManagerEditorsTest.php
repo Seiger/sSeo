@@ -257,7 +257,7 @@ final class ManagerEditorsTest extends TestCase
         self::assertSame('page', $saved['input']['paginates_get']);
     }
 
-    /** Check server-owned template keys and stale database rows via Livewire. @since 2.0.0 */
+    /** Publish one template event for a successful save and none for failed drafts. @since 2.0.0 */
     public function testTemplateEditorPreservesDraftAndRejectsForeignKeys(): void
     {
         $connection = $this->db->getConnection();
@@ -279,9 +279,11 @@ final class ManagerEditorsTest extends TestCase
         self::assertFalse($editor->saved);
         self::assertSame('Draft', $editor->values[$key]);
         self::assertSame('Newer', $connection->table('system_settings')->value('setting_value'));
+        self::assertSame([['name' => 'sSeo.TemplatesSaved', 'params' => []]],
+            array_map(static fn ($event) => $event->serialize(), \Livewire\store($editor)->get('dispatched', [])));
     }
 
-    /** Rebuild the target server-side and keep the newer file after a conflict. @since 2.0.0 */
+    /** Check file conflicts and the two Livewire notifications emitted only for a successful write. @since 2.0.0 */
     public function testRobotsEditorRejectsUnexpectedFieldsAndStaleText(): void
     {
         $editor = new RobotsEditor();
@@ -299,6 +301,10 @@ final class ManagerEditorsTest extends TestCase
         self::assertFalse($editor->saved);
         self::assertSame('Draft', $editor->contents['robots']);
         self::assertSame('Newer', file_get_contents($this->root . 'robots.txt'));
+        self::assertSame([
+            ['name' => 'evo-ui:form.saved', 'params' => ['preset' => 'sseo.robots']],
+            ['name' => 'sSeo.RobotsSaved', 'params' => []],
+        ], array_map(static fn ($event) => $event->serialize(), \Livewire\store($editor)->get('dispatched', [])));
     }
 
     /** The Evo UI provider enforces its own values even without modal validation. @since 2.0.0 */

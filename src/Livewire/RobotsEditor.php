@@ -45,7 +45,7 @@ class RobotsEditor extends Component
         }
     }
 
-    /** Preserve the draft on failure and dispatch success only after publication. @since 2.0.0 */
+    /** Notify Evo UI and sSeo listeners only after the robots files are saved. @since 2.0.0 */
     public function save(): void
     {
         $this->resetErrorBag();
@@ -66,7 +66,7 @@ class RobotsEditor extends Component
         $this->saved = true;
         $this->dirty = false;
         $this->dispatch('evo-ui:form.saved', preset: 'sseo.robots');
-        $this->dispatch('sseo:robots.saved');
+        $this->dispatch('sSeo.RobotsSaved');
     }
 
     /** Mark the editor dirty when text changes. @since 2.0.0 */

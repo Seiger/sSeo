@@ -139,6 +139,86 @@ class ResourceSeoPersistenceTest extends TestCase
         self::assertSame('Migrated', $row->meta_title);
     }
 
+    /** Resolve the editing site from the tree and keep fallback rows under their requested identities. @since 2.0.0 */
+    public function testEditorSelectsTheOwningSiteAndNeverSubstitutesAnotherLanguage(): void
+    {
+        $db = $this->database->getConnection();
+        $db->table('s_seo')->insert([
+            ['resource_id' => 7, 'resource_type' => 'article', 'domain_key' => 'default', 'lang' => 'uk', 'meta_title' => 'Shared UK'],
+            ['resource_id' => 7, 'resource_type' => 'article', 'domain_key' => 'alpha', 'lang' => 'base', 'meta_title' => 'Alpha base'],
+            ['resource_id' => 7, 'resource_type' => 'article', 'domain_key' => 'default', 'lang' => 'en', 'meta_title' => 'Shared EN'],
+            ['resource_id' => 7, 'resource_type' => 'article', 'domain_key' => 'beta', 'lang' => 'en', 'meta_title' => 'Beta EN'],
+        ]);
+        $db->enableQueryLog();
+        $rows = $this->writer->resourceSeoFields(7, 'article', ['uk', 'en']);
+        self::assertCount(1, array_filter($db->getQueryLog(), static fn ($q) => str_contains($q['query'], 's_seo')));
+        self::assertSame('Alpha base', $rows['uk']['meta_title']);
+        self::assertSame('Shared EN', $rows['en']['meta_title']);
+        self::assertSame('alpha', $rows['en']['domain_key']);
+        self::assertSame('uk', $rows['uk']['lang']);
+        self::assertSame('beta', $this->writer->resourceSeoFields(99, 'document', ['uk'])['uk']['domain_key']);
+        self::assertSame('Beta EN', $this->writer->resourceSeoFields(7, 'article', ['en'], 'beta')['en']['meta_title']);
+        self::assertSame([], $this->writer->resourceSeoFields(7, 'article', ['uk'], 'disabled'));
+        self::assertSame([], $this->writer->resourceSeoFields(7, 'article', ['de']));
+        $new = $this->writer->resourceSeoFields(99, 'document', ['en'])['en'];
+        self::assertSame(['resource_id' => 99, 'resource_type' => 'document', 'domain_key' => 'beta', 'lang' => 'en'], $new);
+    }
+
+    /** Changing site, type, language or resource within one request must invalidate the metadata cache. @since 2.0.0 */
+    public function testFrontendAndEditorAgreeForProductsOnTwoSitesAndAfterSaving(): void
+    {
+        $settings = ['check_sLang' => true, 'check_sMultisite' => true, 'site_key' => 'beta', 'lang' => 'uk'];
+        $core = $this->createMock(Core::class);
+        $core->method('getConfig')->willReturnCallback(static function ($key, $default = null) use (&$settings) {
+            return $settings[$key] ?? $default;
+        });
+        Context::$core = $core;
+        $core->documentObject = ['type' => 'product', 'id' => 42];
+        $db = $this->database->getConnection();
+        foreach (['alpha' => 'Alpha', 'beta' => 'Beta', 'default' => 'Shared'] as $site => $title) {
+            $db->table('s_seo')->insert(['resource_id' => 42, 'resource_type' => 'product', 'domain_key' => $site,
+                'lang' => 'uk', 'meta_title' => $title, 'structured_data' => '{"x":1}']);
+        }
+        $db->table('s_seo')->insert(['resource_id' => 42, 'resource_type' => 'product', 'lang' => 'en', 'meta_title' => 'Shared EN']);
+        self::assertSame('Beta', $this->writer->checkMetaTitle());
+        $settings['site_key'] = 'alpha';
+        self::assertSame('Alpha', $this->writer->checkMetaTitle());
+        $settings['lang'] = 'en';
+        self::assertSame('Shared EN', $this->writer->checkMetaTitle());
+        $fields = $this->writer->resourceSeoFields(42, 'product', ['uk', 'en']);
+        self::assertSame('alpha', $fields['en']['domain_key']);
+        self::assertSame('Shared EN', $fields['en']['meta_title']);
+        self::assertArrayNotHasKey('updated_at', $fields['uk']);
+        self::assertSame(['x' => 1], $fields['uk']['structured_data']);
+        $this->writer->updateSeoFields(['resource_id' => 42, 'resource_type' => 'product',
+            'en' => ['meta_title' => 'Alpha EN', 'domain_key' => $fields['en']['domain_key']]]);
+        self::assertSame('Alpha EN', $this->writer->checkMetaTitle());
+        $settings['site_key'] = 'beta';
+        self::assertSame('Shared EN', $this->writer->checkMetaTitle());
+        $settings['lang'] = 'uk';
+        $settings['site_key'] = 'alpha';
+        $core->documentObject = ['type' => 'document', 'id' => 42];
+        self::assertSame('Original uk', $this->writer->checkMetaTitle());
+        $db->table('s_seo')->insert(['resource_id' => 10, 'resource_type' => 'document', 'lang' => 'uk', 'meta_title' => 'Root']);
+        $core->documentObject['id'] = 10;
+        self::assertSame('Root', $this->writer->checkMetaTitle());
+    }
+
+    /** One submitted article group can reach the listener more than once during a multilingual save. @since 2.0.0 */
+    public function testRepeatedArticleTranslationEventsDoNotResaveCleanRows(): void
+    {
+        $data = ['resource_id' => 7, 'resource_type' => 'article', 'uk' => ['meta_title' => 'UK'], 'en' => ['meta_title' => 'EN']];
+        $db = $this->database->getConnection();
+        $db->enableQueryLog();
+        $this->writer->updateSeoFields($data);
+        self::assertCount(1, array_filter($db->getQueryLog(), static fn ($q) => str_contains($q['query'], 's_articles')));
+        $this->writer->updateSeoFields($data);
+        self::assertSame(2, $this->saving);
+        $data['uk']['meta_title'] = 'Changed';
+        $this->writer->updateSeoFields($data);
+        self::assertSame(3, $this->saving);
+    }
+
     /** Unknown/disabled sites, schema columns and a later malformed locale fail before SEO reads/writes. @since 1.4.0 */
     #[DataProvider('invalidSubmissions')]
     public function testInvalidPayloadHasNoPartialEffects(array $extra): void

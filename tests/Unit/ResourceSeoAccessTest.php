@@ -88,7 +88,11 @@ class ResourceSeoAccessTest extends TestCase
             $table->string('resource_type');
             $table->string('domain_key')->default('default');
             $table->string('lang')->default('base');
-            $table->text('meta_title')->nullable();
+            foreach (['meta_title', 'meta_description', 'meta_keywords', 'canonical_url', 'robots', 'changefreq'] as $field) {
+                $table->text($field)->nullable();
+            }
+            $table->boolean('exclude_from_sitemap')->default(false);
+            $table->decimal('priority', 2, 1)->default(0.5);
             $table->timestamps();
         });
         DB::table('site_content')->insert([
@@ -582,8 +586,8 @@ class ResourceSeoAccessTest extends TestCase
         $this->assertSame([null], Event::dispatch('evolution.OnRenderSeoFields', [['id' => 99]]));
         $this->assertSame([null], Event::dispatch('evolution.OnDocFormRender', [['id' => 99]]));
         Context::$core = $this->core(true, 4, ['access_permissions']);
-        $this->assertSame([], Event::dispatch('evolution.sArticlesManagerModalDataEvent', [['articleId' => 42]]));
-        $this->assertSame([], Event::dispatch('evolution.sArticlesManagerModalFieldsEvent', [['articleId' => 42]]));
+        $this->assertSame([['seo' => []]], Event::dispatch('evolution.sArticlesManagerModalDataEvent', [['articleId' => 42]]));
+        $this->assertSame([[]], Event::dispatch('evolution.sArticlesManagerModalFieldsEvent', [['articleId' => 42]]));
         $this->assertSame([], Context::$rendered);
         foreach ($connection->getQueryLog() as $query) {
             $this->assertStringNotContainsString('s_seo', $query['query']);
@@ -601,6 +605,159 @@ class ResourceSeoAccessTest extends TestCase
         $this->assertSame('Original 42', Context::$rendered['meta_title']);
         $this->assertSame(42, Context::$rendered['resource_id']);
         $this->assertSame('document', Context::$rendered['resource_type']);
+    }
+
+    /** Standalone document previews must use the owning site and restore the manager site afterwards. @since 2.0.0 */
+    public function testStandaloneDocumentPreviewUsesItsOwnSite(): void
+    {
+        $writer = $this->createPartialMock(\Seiger\sSeo\sSeo::class, ['resourceSeoFallbackDomain']);
+        $writer->method('resourceSeoFallbackDomain')->willReturn('alpha');
+        sSeo::swap($writer);
+        Context::$core = $this->core(settings: ['site_key' => 'beta']);
+        $sites = [];
+        Context::$core->method('setConfig')->willReturnCallback(static function ($key, $value) use (&$sites) {
+            if ($key === 'site_key') {
+                $sites[] = $value;
+            }
+        });
+        Event::dispatch('evolution.OnDocFormRender', [['id' => 42]]);
+        self::assertSame(['alpha', 'beta'], $sites);
+        self::assertSame('alpha', Context::$rendered['domain_key']);
+        self::assertSame('Original 42', Context::$rendered['meta_title']);
+    }
+
+    /** The product editor must select its own row even when a document shares the ID. @since 2.0.0 */
+    public function testProductFieldsUseTheSelectedStorefrontAndLanguage(): void
+    {
+        $writer = $this->createPartialMock(\Seiger\sSeo\sSeo::class, ['resourceSeoLanguages', 'resourceSeoDomains']);
+        $writer->method('resourceSeoLanguages')->willReturn([['uk', 'en'], 'uk']);
+        $writer->method('resourceSeoDomains')->willReturn(['default', 'alpha', 'beta']);
+        sSeo::swap($writer);
+        Context::$core = $this->core(settings: ['check_sLang' => true, 'site_key' => 'beta']);
+        foreach (['default', 'alpha', 'beta'] as $site) {
+            DB::table('s_seo')->insert(['resource_id' => 42, 'resource_type' => 'product', 'domain_key' => $site,
+                'lang' => 'en', 'meta_title' => 'Product ' . $site]);
+        }
+        Event::dispatch('evolution.OnRenderSeoFields', [['id' => 42, 'type' => 'product', 'lang' => 'en']]);
+        self::assertSame('Product beta', Context::$rendered['meta_title']);
+        self::assertSame('beta', Context::$rendered['domain_key']);
+        self::assertSame('en', Context::$rendered['lang']);
+        self::assertSame('product', Context::$rendered['resource_type']);
+    }
+
+    /** Round-trip scalar state through the standalone article tab without leaking the storage identity. @since 2.0.0 */
+    public function testArticleModalCreateAndEditWithoutSLang(): void
+    {
+        $event = static fn (string $suffix, array $args = []) =>
+            Event::dispatch("evolution.sArticlesManagerModal{$suffix}Event", [$args])[0];
+        self::assertSame('seo', $event('Tabs')['name']);
+        $defaults = $event('Defaults')['seo'];
+        self::assertCount(8, $defaults);
+        self::assertFalse($defaults['exclude_from_sitemap']);
+        self::assertSame('0.5', $defaults['priority']);
+        self::assertSame('weekly', $defaults['changefreq']);
+        $fields = $event('Fields', ['articleId' => 42, 'data' => ['pagetitle' => 'Title', 'longtitle' => 'Long']]);
+        self::assertSame(array_map(static fn ($name) => 'seo.' . $name, array_keys($defaults)), array_column($fields, 'name'));
+        self::assertSame(['seo'], array_unique(array_column($fields, 'tab')));
+        self::assertSame('Title, Long', $fields[3]['placeholder']);
+        self::assertSame('articleModalOptions', $fields[0]['options_provider']);
+        self::assertSame('checkbox', $fields[5]['type']);
+        self::assertContains('max:255', $fields[4]['rules']);
+        $state = array_replace($defaults, ['meta_title' => 'Edited', 'priority' => '0.0', 'exclude_from_sitemap' => true]);
+        Event::dispatch('evolution.sArticlesAfterContentSave', [[
+            'article' => (object)['id' => 42], 'content' => (object)['lang' => 'uk'], 'data' => ['seo' => $state],
+        ]]);
+        self::assertSame($state, $event('Data', ['articleId' => 42])['seo']);
+        self::assertSame('base', DB::table('s_seo')->where('resource_type', 'article')->value('lang'));
+        self::assertSame([], $event('Options', ['field' => ['name' => 'other.robots']]));
+        foreach (['robots', 'priority', 'changefreq'] as $name) {
+            $options = $event('Options', ['field' => ['name' => "seo.$name"]]);
+            self::assertContains($state[$name], array_column($options, 'value'));
+        }
+    }
+
+    /** Exercise translated Evo UI sections and the full payload repeated by each article translation save. @since 2.0.0 */
+    public function testTranslatedArticleSectionsKeepManagerStateSeparateByLocale(): void
+    {
+        $writer = $this->createPartialMock(\Seiger\sSeo\sSeo::class, ['resourceSeoLanguages', 'resourceSeoDomains', 'resourceSeoFallbackDomain']);
+        $writer->method('resourceSeoLanguages')->willReturn([['uk', 'en'], 'uk']);
+        $writer->method('resourceSeoDomains')->willReturn(['default', 'alpha', 'beta']);
+        $writer->method('resourceSeoFallbackDomain')->willReturn('alpha');
+        sSeo::swap($writer);
+        Context::$core = $this->core(settings: ['check_sLang' => true, 'site_key' => 'beta', 'site_name' => 'Demo',
+            'sseo_meta_title_article_uk' => '[*pagetitle*] / [(site_name)] / [+lang+]']);
+        $args = ['languages' => ['uk', 'en'], 'multilingual' => true];
+        self::assertSame([null], Event::dispatch('evolution.sArticlesManagerModalTabsEvent', [$args]));
+        $defaults = Event::dispatch('evolution.sArticlesManagerModalDefaultsEvent', [$args])[0]['seo'];
+        self::assertSame(['uk', 'en'], array_keys($defaults));
+        $fields = Event::dispatch('evolution.sArticlesManagerModalFieldsEvent', [$args + [
+            'language' => 'uk', 'tab' => 'main_uk', 'section' => 'relations', 'prefix' => 'seo.uk.',
+            'data' => ['translations' => ['uk' => ['pagetitle' => '[[Example]]'], 'en' => ['pagetitle' => 'Other']]],
+        ]])[0];
+        self::assertSame('seo.uk.meta_title', $fields[1]['name']);
+        self::assertSame('[[Example]] / Demo / uk', $fields[1]['placeholder']);
+        self::assertSame('main_uk', $fields[1]['tab']);
+        self::assertSame('relations', $fields[1]['section']);
+        $component = $this->createPartialMock(\EvoUI\Livewire\ModuleTable::class, ['modalFields']);
+        $component->method('modalFields')->willReturn($fields);
+        $rules = (new \ReflectionMethod($component, 'modalRules'))->invoke($component);
+        self::assertSame(['nullable', 'string', 'max:255'], $rules['modalData.seo.uk.meta_title']);
+        self::assertSame(['boolean'], $rules['modalData.seo.uk.exclude_from_sitemap']);
+        self::assertCount(8, $rules);
+        self::assertNotEmpty(Event::dispatch('evolution.sArticlesManagerModalOptionsEvent', [['field' => $fields[0]]])[0]);
+        $defaults['uk']['meta_title'] = 'Українська';
+        $defaults['en']['meta_title'] = 'English';
+        foreach (['uk', 'en'] as $lang) {
+            Event::dispatch('evolution.sArticlesAfterContentSave', [[
+                'article' => (object)['id' => 42], 'content' => (object)['lang' => $lang], 'data' => ['seo' => $defaults],
+            ]]);
+        }
+        self::assertSame(2, DB::table('s_seo')->where('resource_type', 'article')->where('domain_key', 'alpha')->count());
+        $state = Event::dispatch('evolution.sArticlesManagerModalDataEvent', [$args + ['articleId' => 42]])[0]['seo'];
+        self::assertSame($defaults, $state);
+    }
+
+    /** Match the sLang form listener and preserve other tabs' CMS context. @since 2.0.0 */
+    public function testTranslatedResourceFormRestoresContextAndPublishesTheSelectedIdentity(): void
+    {
+        $writer = $this->createPartialMock(\Seiger\sSeo\sSeo::class, ['resourceSeoLanguages', 'resourceSeoDomains']);
+        $writer->method('resourceSeoLanguages')->willReturn([['uk', 'en'], 'uk']);
+        $writer->method('resourceSeoDomains')->willReturn(['default', 'alpha', 'beta']);
+        sSeo::swap($writer);
+        Context::$core = $this->core(settings: ['check_sLang' => true, 'site_key' => 'beta', 'lang' => 'en']);
+        $changes = [];
+        Context::$core->method('setConfig')->willReturnCallback(static function ($key, $value) use (&$changes) {
+            $changes[] = [$key, $value];
+        });
+        self::assertSame([null], Event::dispatch('evolution.OnDocFormRender', [['id' => 42]]));
+        $params = ['id' => 42, 'lang' => 'uk', 'domain_key' => 'alpha'];
+        Event::dispatch('evolution.OnRenderSeoFields', [$params]);
+        self::assertSame([['lang', 'uk'], ['site_key', 'alpha'], ['lang', 'en'], ['site_key', 'beta']], $changes);
+        $seen = [];
+        Event::listen('sSeo.FieldsRender', static function (array $context) use (&$seen) {
+            $seen = $context;
+            return '<p>Extension</p>';
+        });
+        Event::listen('sSeo.FieldsRender', static fn () => throw new \RuntimeException('broken listener'));
+        Event::listen('sSeo.FieldsRender', static fn () => '<p>Next</p>');
+        $blade = file_get_contents(dirname(__DIR__, 2) . '/views/partials/fieldsBlock.blade.php');
+        $start = strpos($blade, '@php($sseoExtensions');
+        $slot = substr($blade, $start, strpos($blade, '@endif', $start) + 6 - $start);
+        $compiler = new \Illuminate\View\Compilers\BladeCompiler(new \Illuminate\Filesystem\Filesystem(), sys_get_temp_dir());
+        $html = (static function (string $compiled, array $fields): string {
+            extract($fields, EXTR_SKIP);
+            $fieldLang = $fields['lang'];
+            ob_start();
+            try { eval('?>' . $compiled); return ob_get_contents(); }
+            finally { ob_end_clean(); }
+        })($compiler->compileString($slot), Context::$rendered);
+        self::assertStringContainsString("<p>Extension</p>\n<p>Next</p>", $html);
+        self::assertStringContainsString('data-sseo-lang="uk"', $html);
+        self::assertSame('alpha', $seen['domain_key']);
+        self::assertSame('uk', $seen['lang']);
+        self::assertSame('Original 42', $seen['fields']['meta_title']);
+        self::assertSame([null], Event::dispatch('evolution.OnRenderSeoFields', [array_replace($params, ['lang' => 'xx'])]));
+        self::assertSame([null], Event::dispatch('evolution.OnRenderSeoFields', [array_replace($params, ['domain_key' => 'disabled'])]));
     }
 
     /**
@@ -625,10 +782,11 @@ class ResourceSeoAccessTest extends TestCase
      * @param mixed $identity Manager ID, including malformed regression cases.
      * @param array|null $permissions Effective permission keys; null uses fixture defaults.
      * @param bool $modules Whether optional content packages are enabled.
+     * @param array $settings Overrides for site, language and article templates.
      * @return Core Constructor-free CMS double.
      * @since 1.4.0
      */
-    private function core(bool $loggedIn = true, mixed $identity = 4, ?array $permissions = null, bool $modules = true): Core
+    private function core(bool $loggedIn = true, mixed $identity = 4, ?array $permissions = null, bool $modules = true, array $settings = []): Core
     {
         $permissions ??= ['access_permissions', 'edit_document', 'save_document', 'exec_module'];
         $core = $this->createMock(Core::class);
@@ -639,7 +797,7 @@ class ResourceSeoAccessTest extends TestCase
             return (int)in_array($permission, $permissions, true);
         });
         $core->method('getConfig')->willReturnCallback(static fn (string $key, mixed $default = null): mixed =>
-            in_array($key, ['check_sCommerce', 'check_sArticles'], true) ? $modules : $default
+            in_array($key, ['check_sCommerce', 'check_sArticles'], true) ? $modules : ($settings[$key] ?? $default)
         );
         return $core;
     }

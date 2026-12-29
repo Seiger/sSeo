@@ -5,6 +5,14 @@
         activeTab: $wire.entangle('activeTab').live,
         pendingTab: null,
         showUnsavedPrompt: false,
+        onFormSaved: null,
+        init() {
+            this.onFormSaved = (event) => this.afterSaved(event);
+            window.addEventListener('evo-ui:form.saved', this.onFormSaved);
+        },
+        destroy() {
+            window.removeEventListener('evo-ui:form.saved', this.onFormSaved);
+        },
         isDirty() {
             return window.EvoUI?.form?.isDirty
                 ? window.EvoUI.form.isDirty()
@@ -38,26 +46,27 @@
             this.applyPendingNavigation();
         },
         saveAndSwitch() {
-            document.querySelector('[data-evo-form]')?.requestSubmit();
-            this.waitForCleanAndSwitch();
+            this.$root.querySelector('form[data-evo-form]')?.requestSubmit();
         },
-        waitForCleanAndSwitch() {
-            if (!window.EvoUI?.form?.waitForClean) {
-                this.afterSaved();
-                return;
-            }
-
-            window.EvoUI.form.waitForClean(() => this.applyPendingNavigation());
-        },
-        afterSaved() {
+        afterSaved(event) {
             if (!this.showUnsavedPrompt || !this.pendingTab) {
                 return;
             }
 
-            this.$nextTick(() => this.waitForCleanAndSwitch());
+            const preset = { configure: 'sseo.settings', robots: 'sseo.robots' }[this.activeTab];
+            if (!preset || event.detail?.preset !== preset) {
+                return;
+            }
+
+            this.$nextTick(() => {
+                if (window.EvoUI?.form?.waitForClean) {
+                    window.EvoUI.form.waitForClean(() => this.applyPendingNavigation());
+                } else if (!this.isDirty()) {
+                    this.applyPendingNavigation();
+                }
+            });
         }
     }"
-    x-on:evo-ui:form.saved.window="afterSaved()"
 >
     <nav class="evo-ui-nav-tabs evo-ui-tab-labels tabs-lift" aria-label="{{ $title }}">
         <div class="evo-ui-nav-tabs__list" role="tablist">

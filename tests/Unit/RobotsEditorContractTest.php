@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use PHPUnit\Framework\TestCase;
 
+/** Check the robots editor and its integration with the Evo UI form surface. @since 2.0.0 */
 final class RobotsEditorContractTest extends TestCase
 {
     private string $root;
@@ -39,6 +40,7 @@ final class RobotsEditorContractTest extends TestCase
         $this->assertStringContainsString('lineNumbers: true', $component);
     }
 
+    /** Both the toolbar and pending tab navigation submit the same editor form. @since 2.0.0 */
     public function test_robots_editor_view_uses_evo_ui_form_surface(): void
     {
         $view = $this->read('views/livewire/robots-editor.blade.php');
@@ -58,7 +60,8 @@ final class RobotsEditorContractTest extends TestCase
         $this->assertStringNotContainsString('sseo-robots-toolbar', $view);
         $this->assertStringContainsString('$robotsTitle = __(\'sSeo::global.robots_for\'', $view);
         $this->assertStringContainsString('<span>{{ $robotsTitle }}</span>', $view);
-        $this->assertStringContainsString('x-on:click="save"', $view);
+        $this->assertStringContainsString('x-on:submit.prevent="save"', $view);
+        $this->assertStringContainsString('type="submit"', $view);
         $this->assertStringContainsString('window.myCodeMirrors', $view);
         $this->assertStringContainsString('wire:model.blur="{{ $model }}"', $view);
         $this->assertStringContainsString('<x-evo::card', $view);

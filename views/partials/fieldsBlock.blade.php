@@ -1,9 +1,9 @@
 @php
     $fieldLang = $lang ?? 'base';
     $selectedRobots = (string) ($robots ?? '');
-    $selectedPriority = (string) ($priority ?? '');
-    $selectedChangefreq = (string) ($changefreq ?? ($change_frequency ?? ''));
-    $priorityOptions = ['1.0', '0.9', '0.8', '0.7', '0.6', '0.5', '0.4', '0.3', '0.2', '0.1'];
+    $selectedPriority = (string) ($priority ?? '0.5');
+    $selectedChangefreq = (string) ($changefreq ?? ($change_frequency ?? 'weekly'));
+    $priorityOptions = ['1.0', '0.9', '0.8', '0.7', '0.6', '0.5', '0.4', '0.3', '0.2', '0.1', '0.0'];
     $changefreqOptions = ['always', 'hourly', 'daily', 'weekly', 'monthly', 'yearly', 'never'];
     $style = $_style ?? ($GLOBALS['_style'] ?? []);
     $helpIcon = $style['icon_question_circle'] ?? 'fa fa-question-circle';
@@ -54,6 +54,14 @@
             <small class="form-text text-muted"><em>@lang('sSeo::global.meta_description_hint')</em></small>
         </div>
     </div>
+
+    @php($sseoExtensions = \Seiger\sSeo\Support\FieldExtensions::render(get_defined_vars()))
+    @if($sseoExtensions !== '')
+        <div class="row form-row">
+            <div class="col-auto col-title-11"></div>
+            <div class="col sseo-extensions" data-sseo-lang="{{ $fieldLang }}">{!! $sseoExtensions !!}</div>
+        </div>
+    @endif
 
     <div class="row form-row form-element-input">
         <div class="col-auto col-title-11">
@@ -110,7 +118,7 @@
                 <div class="col">
                     <select id="priority_{{ $fieldLang }}" name="sseo[{{ $fieldLang }}][priority]" class="form-control" onchange="documentDirty=true;">
                         @foreach($priorityOptions as $option)
-                            <option value="{{ $option }}" @if($selectedPriority === $option || (string) ($priority ?? '') === (string) (float) $option) selected @endif>{{ $option }}</option>
+                            <option value="{{ $option }}" @if($selectedPriority === $option || (string) ($priority ?? '0.5') === (string) (float) $option) selected @endif>{{ $option }}</option>
                         @endforeach
                     </select>
                     <small class="form-text text-muted"><em>@lang('sSeo::global.priority_hint')</em></small>

@@ -1,7 +1,7 @@
 <?php
 
 use Seiger\sCommerce\Controllers\TabProductController;
-use Seiger\sSeo\Models\sSeoModel;
+use Seiger\sSeo\Facades\sSeo;
 use Seiger\sSeo\Support\ResourceSeoAccess;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 
@@ -24,11 +24,7 @@ switch (request()->input('get')) {
             evo()->documentObject = array_merge(evo()->documentObject, $result['data']['item']->toArray());
         }
 
-        $domainKey = (string) evo()->getConfig('site_key', 'default');
-        $rows = sSeoModel::where('resource_id', $requestId)->where('resource_type', 'product')
-            ->where('lang', 'base')->whereIn('domain_key', [$domainKey, 'default'])->get();
-        $data = ($rows->firstWhere('domain_key', $domainKey) ?? $rows->firstWhere('domain_key', 'default'))?->toArray() ?? [];
-        $data['domain_key'] = $domainKey;
+        $data = sSeo::resourceSeoFields($requestId, 'product', ['base'])['base'] ?? [];
         $data['id'] = evo()->documentObject['id'] = $requestId;
         $data['type'] = evo()->documentObject['type'] = 'product';
         $data['pagetitle'] = evo()->documentObject['pagetitle'] = $result['data']['item']->pagetitle ?? '';

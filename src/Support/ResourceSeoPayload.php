@@ -21,7 +21,7 @@ final class ResourceSeoPayload
         'canonical_url' => 255, 'og_title' => 255, 'og_description' => null, 'og_image' => 255,
         'og_type' => 50, 'twitter_card' => 50];
     public const JSON = ['structured_data', 'extra_meta'];
-    private const ENUMS = ['robots' => ['', 'index,follow', 'index,nofollow', 'noindex,nofollow'],
+    public const ENUMS = ['robots' => ['', 'index,follow', 'index,nofollow', 'noindex,nofollow'],
         'changefreq' => ['always', 'hourly', 'daily', 'weekly', 'monthly', 'yearly', 'never']];
 
     /**
@@ -56,6 +56,7 @@ final class ResourceSeoPayload
         $topDomain = array_key_exists('domain_key', $data) ? self::registered($data['domain_key'], $sites) : null;
         $result = [];
         $used = [];
+        $fallbackDomain = null;
         foreach ($data as $language => $group) {
             if (in_array($language, ['resource_id', 'resource_type', 'domain_key'], true)) { continue; }
             if (!is_string($language) || !isset($locales[$language]) || !is_array($group)) { self::invalid(); }
@@ -91,7 +92,8 @@ final class ResourceSeoPayload
                 } else { self::invalid(); }
             }
             if ($fields === []) { continue; }
-            $domain ??= self::registered($fallback((int)$data['resource_id'], $type), $sites);
+            // All languages in the envelope belong to the same resource tree.
+            $domain ??= $fallbackDomain ??= self::registered($fallback((int)$data['resource_id'], $type), $sites);
             $result[] = $fields + ['resource_id' => (int)$data['resource_id'], 'resource_type' => $type,
                 'lang' => $locale, 'domain_key' => $domain];
         }

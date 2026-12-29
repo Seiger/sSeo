@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use PHPUnit\Framework\TestCase;
 
+/** Verify the sSeo manager bindings against the Evo UI component contracts. @since 2.0.0 */
 final class EvoUiCompatibilityMatrixContractTest extends TestCase
 {
     private string $root;
@@ -13,6 +14,7 @@ final class EvoUiCompatibilityMatrixContractTest extends TestCase
         $this->root = dirname(__DIR__, 2);
     }
 
+    /** Keep module navigation and save notifications tied to the active editor. @since 2.0.0 */
     public function test_module_shell_routes_all_evo_ui_surfaces_through_one_panel(): void
     {
         $component = $this->read('src/Livewire/ModulePanel.php');
@@ -39,10 +41,21 @@ final class EvoUiCompatibilityMatrixContractTest extends TestCase
             '<livewire:sseo.robots-editor',
             'window.EvoUI.form.isDirty()',
             'data-evo-form-dirty',
-            'x-on:evo-ui:form.saved.window',
+            "querySelector('form[data-evo-form]')?.requestSubmit()",
             'data-sseo-tab-panel',
         ] as $marker) {
             $this->assertStringContainsString($marker, $view);
+        }
+    }
+
+    /** Dots in Alpine x-on attributes are modifiers, so listen for the literal event in both components. @since 2.0.0 */
+    public function test_save_listeners_use_the_literal_event_and_unsubscribe_on_destroy(): void
+    {
+        foreach (['module-panel', 'robots-editor'] as $component) {
+            $view = $this->read("views/livewire/{$component}.blade.php");
+            self::assertStringContainsString("window.addEventListener('evo-ui:form.saved', this.onFormSaved)", $view);
+            self::assertStringContainsString("window.removeEventListener('evo-ui:form.saved', this.onFormSaved)", $view);
+            self::assertStringNotContainsString('x-on:evo-ui:form.saved', $view);
         }
     }
 

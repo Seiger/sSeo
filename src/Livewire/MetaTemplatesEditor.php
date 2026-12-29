@@ -35,7 +35,7 @@ class MetaTemplatesEditor extends Component
         $this->versions = $state['versions'];
     }
 
-    /** Preserve drafts on validation failures and concurrent edits. @since 2.0.0 */
+    /** Preserve invalid or conflicting drafts and notify sSeo listeners only on success. @since 2.0.0 */
     public function save(): void
     {
         $this->resetErrorBag();
@@ -52,7 +52,7 @@ class MetaTemplatesEditor extends Component
         }
 
         $this->saved = true;
-        $this->dispatch('sseo:templates.saved');
+        $this->dispatch('sSeo.TemplatesSaved');
     }
 
     /** Render server-owned field keys and labels. @since 2.0.0 */

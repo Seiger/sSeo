@@ -1,4 +1,6 @@
-<section
+<form
+    method="post"
+    x-on:submit.prevent="save"
     class="evo-ui-form-surface evo-ui-form-surface--config evo-ui-form-surface--density-compact evo-ui-form-surface--layout-code-editor"
     data-sseo-robots-editor
     data-code-mirror-base="{{ $legacyCodeMirrorBaseUrl ?? '/assets/plugins/codemirror/' }}"
@@ -10,13 +12,22 @@
         showSavedToast: false,
         savedToastTimer: null,
         codeMirrorBaseUrl: null,
+        onFormSaved: null,
+        init() {
+            this.onFormSaved = (event) => this.markSaved(event);
+            window.addEventListener('evo-ui:form.saved', this.onFormSaved);
+        },
+        destroy() {
+            window.removeEventListener('evo-ui:form.saved', this.onFormSaved);
+            clearTimeout(this.savedToastTimer);
+        },
         markDirty() {
             this.localDirty = true;
             this.$root.setAttribute('data-evo-form-dirty', 'true');
             this.$root.setAttribute('data-evo-form-saved', 'false');
         },
         markSaved(event) {
-            if (event.detail?.preset && event.detail.preset !== 'sseo.robots') {
+            if (event.detail?.preset !== 'sseo.robots') {
                 return;
             }
 
@@ -160,7 +171,6 @@
     }"
     x-init="$nextTick(() => initEditors())"
     x-on:livewire:navigated.window="$nextTick(() => initEditors())"
-    x-on:evo-ui:form.saved.window="markSaved($event)"
 >
     @php
         $firstItem = reset($files) ?: [];
@@ -174,9 +184,8 @@
         </h2>
         <div class="evo-ui-form-toolbar" aria-label="@lang('evo::global.form_actions')">
             <button
-                type="button"
+                type="submit"
                 class="evo-ui-btn evo-ui-btn--primary evo-ui-btn--filled"
-                x-on:click="save"
                 x-bind:disabled="!localDirty"
                 x-bind:class="{ 'is-disabled': !localDirty }"
                 wire:loading.attr="disabled"
@@ -242,4 +251,4 @@
         {!! $editorHtml !!}
     @endif
 
-</section>
+</form>

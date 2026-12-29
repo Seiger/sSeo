@@ -2,11 +2,12 @@
 ![sSeo manager module](https://github.com/user-attachments/assets/2d0eb57e-109f-4ea4-82e0-3c73b95b97e4)
 [![Latest Stable Version](https://img.shields.io/packagist/v/seiger/sSeo?label=version)](https://packagist.org/packages/seiger/sseo)
 [![CMS Evolution](https://img.shields.io/badge/CMS-Evolution-brightgreen.svg)](https://github.com/evolution-cms/evolution)
-![PHP version](https://img.shields.io/packagist/php-v/seiger/sseo)
+[![PHP: 8.4, 8.5 and 8.6](https://img.shields.io/badge/PHP-8.4_%7C_8.5_%7C_8.6-777BB4?logo=php&logoColor=white)](#compatibility)
 [![License](https://img.shields.io/packagist/l/seiger/sseo)](https://packagist.org/packages/seiger/sseo)
 [![Issues](https://img.shields.io/github/issues/Seiger/sseo)](https://github.com/Seiger/sseo/issues)
 [![Stars](https://img.shields.io/packagist/stars/Seiger/sseo)](https://packagist.org/packages/seiger/sseo)
 [![Total Downloads](https://img.shields.io/packagist/dt/seiger/sseo)](https://packagist.org/packages/seiger/sseo)
+![Made in Ukraine](https://img.shields.io/badge/made_in-Ukraine-ffd700.svg?labelColor=0057b7)
 
 # Welcome to sSeo!
 
@@ -85,6 +86,16 @@ Document, product and article SEO fields follow the permissions of the resource 
 The Evo UI form and Livewire editors use the manager session CSRF token. Reload open editors after an upgrade. Settings and meta templates check only the fields you changed. If a save conflicts, copy your edits before reloading and compare with the current values. Each robots.txt file is replaced atomically. A later I/O failure can leave earlier files saved.
 
 SEO template snippets are disabled by default. Add only trusted snippet names to `template_snippet_allowlist` in `core/custom/config/seiger/settings/sSeo.php`. Both this list and `redirect_trusted_origins` are managed in the configuration file.
+
+## Resource SEO and sArticles
+
+Documents and products use the shared manager fields. With sLang, each translation has its own values. The editor selects the document or article site from its parent tree. Products use the selected storefront. For each language, the editor and frontend first read that site's row, then the shared `default` row. The default language can also read a legacy `base` row. Saving shared values on another site creates or updates that site's own row.
+
+sArticles 2.x adds an SEO tab to its Evo UI modal on single-language sites. With sLang, each language tab has its own SEO section. Livewire uses `seo.meta_title` or `seo.uk.meta_title`, for example. Only editable fields enter the modal state. The server checks edit permissions and validates all submitted languages before writing any SEO rows.
+
+Extensions can listen to `sSeo.FieldsRender` to add HTML below the meta description in the document and product forms. Each listener receives `resource_id`, `resource_type`, `lang`, `domain_key` and `fields` with the current title, description, keywords, canonical URL and robots directive. Escape dynamic values before returning HTML. A listener that throws is logged and skipped.
+
+After a successful save, Livewire dispatches `sSeo.RobotsSaved` for robots.txt or `sSeo.TemplatesSaved` for meta templates. The robots editor also dispatches `evo-ui:form.saved` with the `sseo.robots` preset. Use these exact, case-sensitive event names in browser listeners.
 
 ## Redirects and canonical URLs
 

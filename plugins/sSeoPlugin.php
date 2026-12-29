@@ -14,7 +14,7 @@ use Seiger\sSeo\Support\ResourceSeoPayload;
 use Seiger\sCommerce\Facades\sCommerce;
 use Seiger\sSeo\Facades\sSeo;
 use Seiger\sSeo\Models\sRedirect;
-use Seiger\sSeo\Models\sSeoModel;
+use Seiger\sSeo\Support\ArticleSeoModal;
 
 /**
  * Canonicalize safe frontend navigations only within a registered trusted origin.
@@ -197,55 +197,48 @@ Event::listen('evolution.OnWebPagePrerender', function() {
 });
 
 /**
- * Render SEO Fields
+ * Render a single authorized translation in the owning document or product form.
+ * Restore the CMS language and site after Blade evaluates the SEO placeholders.
  */
-Event::listen('evolution.OnRenderSeoFields', function($params) {
-    if (!(new ResourceSeoAccess(evo()))->allows($params['id'] ?? null, $params['type'] ?? 'document')) {
-        return;
-    }
-    $id = intval($params['id'] ?? 0);
+$renderResourceSeo = static function (array $params, bool $documentTab = false) {
     $type = $params['type'] ?? 'document';
-    $lang = $params['lang'] ?? 'base';
-    evo()->setConfig('lang', $lang);
-
-    if ($id > 0) {
-        $domainKey = (string)($params['domain_key'] ?? evo()->getConfig('site_key', 'default'));
-        $domainKey = trim($domainKey) !== '' ? $domainKey : 'default';
-
-        $rows = sSeoModel::where('resource_id', $id)
-            ->where('resource_type', $type)
-            ->where('lang', $lang)
-            ->whereIn('domain_key', array_values(array_unique([$domainKey, 'default'])))
-            ->get();
-
-        $fields = ($rows->firstWhere('domain_key', $domainKey) ?: $rows->firstWhere('domain_key', 'default'))?->toArray() ?? [];
-
-        $fields['lang'] = $lang;
-        $fields['domain_key'] = $domainKey;
-        return view('sSeo::partials.fieldsBlock', $fields)->render();
-    }
-});
-
-/**
- * Render SEO Tab
- */
-Event::listen('evolution.OnDocFormRender', function($params) {
-    if (!(new ResourceSeoAccess(evo()))->allows($params['id'] ?? null, 'document')) {
+    if (!(new ResourceSeoAccess(evo()))->allows($params['id'] ?? null, $type)) {
         return;
     }
-    if (isset($params['id']) && !empty($params['id']) && !evo()->getConfig('check_sLang', false)) {
-        $lang = $params['lang'] ?? 'base';
-        $domainKey = sSeo::resolveDocumentDomainKey((int) $params['id'], (string) evo()->getConfig('site_key', 'default'));
-        $fields = sSeoModel::where('resource_id', $params['id'])
-            ->where('resource_type', 'document')
-            ->where('domain_key', $domainKey)
-            ->where('lang', $lang)
-            ->first()?->toArray() ?? [];
-        $fields['lang'] = $lang;
-        $fields['domain_key'] = $domainKey;
-        return view('sSeo::resourceTab', $fields)->render();
+
+    $lang = $params['lang'] ?? 'base';
+    $site = $params['domain_key'] ?? null;
+    if (!is_string($lang) || ($site !== null && !is_string($site))) {
+        return;
+    }
+    $fields = sSeo::resourceSeoFields((int)$params['id'], $type, [$lang], $site)[$lang] ?? null;
+    if ($fields === null) {
+        return;
+    }
+
+    $previousLang = evo()->getConfig('lang', 'base');
+    $previousSite = evo()->getConfig('site_key', 'default');
+    try {
+        evo()->setConfig('lang', $lang);
+        evo()->setConfig('site_key', $fields['domain_key']);
+        return $documentTab
+            ? view('sSeo::resourceTab', $fields)->render()
+            : view('sSeo::partials.fieldsBlock', $fields)->render();
+    } finally {
+        evo()->setConfig('lang', $previousLang);
+        evo()->setConfig('site_key', $previousSite);
+    }
+};
+
+Event::listen('evolution.OnRenderSeoFields', $renderResourceSeo);
+
+/** sLang owns its language tabs. Other documents use one SEO tab. */
+Event::listen('evolution.OnDocFormRender', static function ($params) use ($renderResourceSeo) {
+    if (!evo()->getConfig('check_sLang', false)) {
+        return $renderResourceSeo(['id' => $params['id'] ?? null, 'type' => 'document'], true);
     }
 });
+
 Event::listen('evolution.sCommerceManagerAddTabEvent', function($params) {
     if (!evo()->getConfig('check_sLang', false)) {
         $reflector = new \ReflectionClass('sSeo');
@@ -258,6 +251,46 @@ Event::listen('evolution.sCommerceManagerAddTabEvent', function($params) {
 
         return $result;
     }
+});
+
+/** Supply the native sArticles modal schema and state without loading the optional package at boot. */
+Event::listen('evolution.sArticlesManagerModalTabsEvent', function ($params) {
+    if ($params['multilingual'] ?? evo()->getConfig('check_sLang', false)) {
+        return;
+    }
+    if (!empty($params['articleId']) && !(new ResourceSeoAccess(evo()))->allows($params['articleId'], 'article')) {
+        return;
+    }
+    return ['name' => 'seo', 'label' => 'sSeo::global.title', 'icon' => 'chart-line'];
+});
+
+Event::listen('evolution.sArticlesManagerModalDefaultsEvent', function ($params) {
+    return ArticleSeoModal::data($params['languages'] ?? []);
+});
+
+Event::listen('evolution.sArticlesManagerModalDataEvent', function ($params) {
+    $id = $params['articleId'] ?? $params['article']->id ?? null;
+    if (!(new ResourceSeoAccess(evo()))->allows($id, 'article')) {
+        return ['seo' => []];
+    }
+    $languages = $params['languages'] ?? [];
+    $rows = sSeo::resourceSeoFields((int)$id, 'article', $languages ?: ['base']);
+    return $rows ? ArticleSeoModal::data($languages, $rows) : ['seo' => []];
+});
+
+Event::listen('evolution.sArticlesManagerModalFieldsEvent', function ($params) {
+    $id = $params['resourceId'] ?? $params['articleId'] ?? $params['resource']->id ?? $params['article']->id ?? 0;
+    if ($id && !(new ResourceSeoAccess(evo()))->allows($id, 'article')) {
+        return [];
+    }
+    if (!($params['multilingual'] ?? false) && evo()->getConfig('check_sLang', false)) {
+        return;
+    }
+    return ArticleSeoModal::fields(evo(), $params, (int)$id);
+});
+
+Event::listen('evolution.sArticlesManagerModalOptionsEvent', function ($params) {
+    return ArticleSeoModal::options((string)($params['field']['name'] ?? ''));
 });
 
 /**
@@ -301,7 +334,8 @@ Event::listen('evolution.sArticlesAfterContentSave', function($params) {
             $flat = [...array_keys(ResourceSeoPayload::TEXT), ...ResourceSeoPayload::JSON,
                 'robots', 'exclude_from_sitemap', 'priority', 'changefreq', 'last_modified',
                 'domain_key', 'resource_id', 'resource_type', 'lang'];
-            $data = array_diff(array_keys($seo), $flat) === [] ? [($content?->lang ?? 'base') => $seo] : $seo;
+            $lang = evo()->getConfig('check_sLang', false) ? ($content?->lang ?? 'base') : 'base';
+            $data = array_diff(array_keys($seo), $flat) === [] ? [$lang => $seo] : $seo;
             $data = array_replace($data, ['resource_id' => (int)$articleId, 'resource_type' => 'article']);
             sSeo::updateSeoFields($data);
         }
