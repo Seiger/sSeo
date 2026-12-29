@@ -37,7 +37,7 @@ Existing success/error messages remain session flashes. Invalid Analytics ID str
 ## Dashboard
 - Last **sitemap generation** info (from Event Log)
 - Quick links to other tabs
-![Dashboard](/img/admin/dashboard.jpg)
+![Dashboard](../assets/images/dashboard.jpg)
 
 ### Local sitemap reading
 
@@ -187,7 +187,7 @@ The permission is global across all sites, including all-site rules. Search, sor
 - Add/delete simple redirects: **Old URL** → **New URL** (301/302/307), per-site (*sMultisite*).
 - Sort by fields.
 - Check for duplicates/empty files.
-![Redirects](/img/admin/redirects.jpg)
+![Redirects](../assets/images/redirects.jpg)
 
 ### Stored redirect destinations
 
@@ -250,7 +250,7 @@ Only tags written in the **original template** are interpreted. Document fields,
 This changes existing templates that rely on snippets or recursively expanded chunk/field values. Review those templates before updating and approve only reviewed snippets. An approved snippet still runs PHP and may have side effects or interpret its own parameters; this allowlist does not sandbox its implementation. Actual resource meta values continue to bypass fallback-template parsing, and metadata output escaping remains separate.
 
 Use placeholders like `[*pagetitle*]`, `[*longtitle*]`, `[(site_name)]`.
-![Templates](/img/admin/templates.png)
+![Templates](../assets/images/templates.png)
 
 ## Resource SEO fields
 
@@ -313,7 +313,7 @@ Checks remain per-file. If a later site conflicts, earlier successfully saved si
 
 Deploy the controller, `SeoTextFileWriter.php`, new `SeoTextConflictException.php`, both Blade forms and EN/UK/RU language files together. Update published manager views and compiled view caches using the installation's normal update process. Overrides that omit version inputs fail closed and recover the submitted text; they must adopt the new captured snapshot fields. There is no migration, new permission, dependency, setting or JS change. Filesystem locks, fallback-directory permissions, session persistence and actual editor rendering still need host acceptance.
 
-![Robots](/img/admin/robots.jpg)
+![Robots](../assets/images/robots.jpg)
 
 ### Directory creation policy
 
@@ -334,7 +334,7 @@ After updating, run the package migrations. Migration `2026_12_17_000002_add_sse
 Authorized requests retain the existing configuration fields, GTM/GA4 validation and per-site analytics mapping. This global capability does not provide separate access per site or permission to edit SEO templates or robots/llms. The host retains responsibility for manager session/authentication configuration; sSeo explicitly includes the Core CSRF guard as described above.
 
 Toggle functions: WWW control, redirection, sitemap creation, GET name for pagination, list of $_GET parameters prohibited from indexing, elements on the page in the interface, etc.
-![Configure](/img/admin/configure.jpg)
+![Configure](../assets/images/configure.jpg)
 
 ### Configure input contract
 

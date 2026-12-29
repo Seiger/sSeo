@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "package": "seiger/sseo",
+  "title": "sSeo 1.x",
+  "canonicalLocale": "uk",
+  "visibility": "public",
+  "generated": false,
+  "legacy": true,
+  "audience": [
+    "manager-users",
+    "developers",
+    "integrators"
+  ],
+  "status": "needs-review",
+  "locales": {
+    "en": "needs-review",
+    "uk": "needs-review"
+  },
+  "entrypoints": {
+    "overview": {
+      "type": "explanation",
+      "path": "uk/README.md",
+      "status": "complete"
+    },
+    "user": {
+      "type": "how-to",
+      "path": "uk/admin.md",
+      "status": "complete"
+    },
+    "developer": {
+      "type": "how-to",
+      "path": "uk/getting-started.md",
+      "status": "complete"
+    },
+    "pro": {
+      "type": "explanation",
+      "path": "uk/pro.md",
+      "status": "complete"
+    }
+  }
+}

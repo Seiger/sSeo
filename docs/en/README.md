@@ -5,6 +5,10 @@ slug: /
 sidebar_position: 1
 ---
 
+# sSeo for Evolution CMS (1.x)
+
+[Getting started](getting-started.md) · [Admin UI](admin.md) · [PRO features](pro.md)
+
 ![sSeo-with-Tailwind4](https://github.com/user-attachments/assets/2d0eb57e-109f-4ea4-82e0-3c73b95b97e4)
 [![Latest Stable Version](https://img.shields.io/packagist/v/seiger/sSeo?label=version)](https://packagist.org/packages/seiger/sseo)
 [![CMS Evolution](https://img.shields.io/badge/CMS-Evolution-brightgreen.svg)](https://github.com/evolution-cms/evolution)

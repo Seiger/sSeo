@@ -4,6 +4,8 @@ sidebar_label: Getting started
 sidebar_position: 2
 ---
 
+# Getting started
+
 ## Requirements
 - Evolution CMS **3.5+**
 - PHP **8.4 / 8.5 / 8.6**
@@ -18,33 +20,14 @@ Preserve the CMS dependency preparation step when installing with Composer. In C
 
 ## Install by artisan package
 
-Go to You /core/ folder
+From the site root, install the 1.x line and run the migrations. Back up the database and custom settings before upgrading.
 
 ```console
 cd core
-```
-
-```console
-composer update
-```
-
-Run php artisan commands
-
-```console
-php artisan package:installrequire seiger/sseo "*"
-```
-
-```console
+php artisan package:installrequire seiger/sseo "^1.0"
 php artisan vendor:publish --provider="Seiger\sSeo\sSeoServiceProvider"
-```
-
-```console
 php artisan migrate
 ```
-
-> The package automatically listens to Evolution CMS events (manager & frontend) and integrates with sCommerce/sArticles when available.
-
-That's it — the title, description, keywords, canonical content, and works will be calculated for each page according to the established rules.
 
 ## Where to find the module
 Manager → **Tools → sSeo**. You’ll see tabs for Dashboard, Redirects, Meta Templates _(PRO)_, Robots and Configure.

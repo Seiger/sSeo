@@ -5,6 +5,10 @@ slug: /
 sidebar_position: 1
 ---
 
+# sSeo для Evolution CMS (1.x)
+
+[Початок роботи](getting-started.md) · [Інтерфейс адміністратора](admin.md) · [Можливості PRO](pro.md)
+
 ![sSeo-with-Tailwind4](https://github.com/user-attachments/assets/2d0eb57e-109f-4ea4-82e0-3c73b95b97e4)
 [![Остання стабільна версія](https://img.shields.io/packagist/v/seiger/sSeo?label=version)](https://packagist.org/packages/seiger/sseo)
 [![CMS Evolution](https://img.shields.io/badge/CMS-Evolution-brightgreen.svg)](https://github.com/evolution-cms/evolution)
@@ -33,7 +37,7 @@ sidebar_position: 1
   - [x] Сео поля в кожній мовній вкладці **[sLang](https://github.com/Seiger/sLang)**.
   - [x] Продуктами **[sCommerce](https://github.com/Seiger/sCommerce)**.
   - [x] Публікаціями **[sArticles](https://github.com/Seiger/sArticles)**.
-  - [x] **[sMultitisite](https://github.com/Seiger/sMultitisite)** robots.txt та sitemap.xml.
+  - [x] **[sMultisite](https://github.com/Seiger/sMultisite)** robots.txt та sitemap.xml.
 - [x] Власний SEO-заголовок, опис та ключові слова.
 - [x] SEO-меташаблони: заголовок, опис та ключові слова **(pro)**.
 - [x] Канонічна реалізація URL-адрес.

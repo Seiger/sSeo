@@ -11,8 +11,8 @@
 
 # Welcome to sSeo!
 
-Elevate your website's visibility and performance on search engines with **sSeo**, 
-a robust SEO tools package meticulously crafted for Evolution CMS and Blade templates. 
+Elevate your website's visibility and performance on search engines with **sSeo**,
+a robust SEO tools package meticulously crafted for Evolution CMS and Blade templates.
 Designed to empower website administrators and developers, this feature-rich plugin is
 your go-to solution for comprehensive SEO optimization.
 
@@ -52,30 +52,8 @@ this plugin provides the tools you need for a competitive edge in the digital la
 - [ ] Real-time SEO Analytics
 - [ ] Floating frontend SEO panel for managers/admins only
 
-## Install by artisan package installer
+## Documentation and installation
 
-Go to You /core/ folder:
+See the [English](docs/en/README.md) or [Ukrainian](docs/uk/README.md) guide for **1.x**. Check the [Core and PHP requirements](docs/en/getting-started.md) before installing.
 
-```console
-cd core
-```
-
-```console
-composer update
-```
-
-Run php artisan command
-
-```console
-php artisan package:installrequire seiger/sseo "*"
-```
-
-```console
-php artisan vendor:publish --provider="Seiger\sSeo\sSeoServiceProvider"
-```
-
-```console
-php artisan migrate
-```
-
-[See full documentation here](https://seiger.github.io/sSeo/)
+[Public 1.x archive](https://seiger.github.io/sSeo/1.x/)
