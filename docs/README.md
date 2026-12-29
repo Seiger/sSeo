@@ -1,11 +1,9 @@
-# sSeo Documentation
+# sSeo 2.x documentation
 
-Choose a language:
+Use [Ukrainian](uk/README.md) as the source for [English](en/README.md), [German](de/README.md), [French](fr/README.md) and [Polish](pl/README.md). Keep paths, section order, examples and identifiers in sync. The five manager screenshots show the previous UI. Replace them with 2.x captures when available.
 
-- [English](en/README.md)
-- [Ukrainian](ua/README.md) (`uk` alias is available for package consumers)
-- [Polish](pl/README.md)
-- [German](de/README.md)
-- [French](fr/README.md)
+dDocs reads `docs.json` and the localized Markdown from the installed package. The public site reads the same files from this branch. Russian requests use Ukrainian content.
 
-The documentation covers the evo-ui + Livewire manager interface, SEO manager workflows, robots.txt and sitemap behavior, analytics IDs, redirects, resource SEO fields, native integrations, and developer extension points.
+Edit guides here. Use relative Markdown links and keep screenshots in `assets/images/`. Register new screenshots in `docs.config.json` on the separate [docs branch](https://github.com/Seiger/sSeo/tree/docs), which owns the Docusaurus site, theme, tests and Pages workflow.
+
+Run `php scripts/docs-check.php` from the package root. The site build also checks links and anchors across versions.

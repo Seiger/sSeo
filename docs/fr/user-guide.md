@@ -1,119 +1,58 @@
+---
+sidebar_position: 2
+---
+
 # Guide utilisateur
 
-## Ou ouvrir sSeo
+[Documentation de sSeo](README.md) · [Guide de développement](developer-guide.md) · [Référence](reference.md)
 
-Ouvrez **Manager -> Tools -> sSeo**. Le module fonctionne dans le manager Evolution CMS et conserve ses onglets dans un seul workspace.
+Ouvrez **Gestionnaire → Outils → sSeo**. Si un onglet manque, vérifiez les droits du rôle et les paramètres du module. Les illustrations montrent la version 1.x. La disposition a changé en 2.x.
 
-Les onglets principaux:
+## Tableau de bord
 
-- **Dashboard** - statut sitemap et activite SEO recente.
-- **Redirects** - gestion des redirections 301/302.
-- **Robots** - editeur robots.txt.
-- **Configuration** - analytics IDs, indexation, fonctionnalites, commerce et reglages serveur.
-- **Meta Templates** - templates PRO si la surface PRO est disponible.
+Après une modification, vérifiez le nombre d’URL et la date de génération de `sitemap.xml` pour chaque site. Si le fichier manque, vérifiez la génération automatique et les droits d’écriture du serveur.
 
-## Dashboard
+![Tableau de bord](../assets/images/dashboard.jpg)
 
-Le dashboard affiche le fichier sitemap actuel, le nombre d'URL, la derniere date de generation et l'activite recente.
+## Ressources
 
-![Dashboard](../static/img/admin/dashboard.jpg)
+Ouvrez un document, un produit ou un article. Sélectionnez la langue, saisissez le titre, la description et les mots-clés, puis enregistrez la ressource. Précisez si nécessaire l’URL canonique et la directive robots. Vous pouvez exclure l’URL du plan du site ou préciser sa priorité et sa fréquence de modification.
 
-Utilisez cet onglet apres une modification de contenu ou de configuration sitemap pour verifier que la generation reste saine.
+Choisissez le site et la langue, puis vérifiez le code source HTML. Pour tester une redirection, utilisez un ancien chemin qui ne correspond plus à une ressource.
 
-## Redirects
+## Redirections
 
-Les redirections permettent de traiter les anciennes URL ou les URL manquantes sans modifier la configuration serveur.
+Les règles s’appliquent lorsque le CMS ne trouve pas la page. Activez les redirections dans la configuration. Indiquez l’ancien chemin sans domaine, sélectionnez un site ou tous les sites et saisissez le nouveau chemin ou une URL HTTP(S) absolue. Choisissez `301` pour une redirection permanente, `302` ou `307` pour une redirection temporaire. Enregistrez et vérifiez l’ancienne URL.
 
-Workflow typique:
+`old-page` → `/new-page` · `301`
 
-1. Ouvrez **Redirects**.
-2. Ajoutez l'ancienne URL sans le domaine.
-3. Ajoutez la nouvelle URL ou une cible absolue.
-4. Choisissez `301` pour une redirection permanente ou `302` pour une redirection temporaire.
-5. Enregistrez et testez l'ancienne URL dans le navigateur.
+![Redirections](../assets/images/redirects.jpg)
 
-![Redirects](../static/img/admin/redirects.jpg)
+## robots.txt
 
-Quand sMultisite est active, les redirections peuvent etre associees a un site key. Les redirections globales peuvent encore etre partagees si la configuration le permet.
+Sélectionnez le fichier du site et enregistrez les règles d’exploration. Pour l’indexation d’une page, utilisez son champ robots. Si une autre personne a modifié le fichier, copiez votre brouillon avant de recharger le formulaire et comparez les versions. En cas d’erreur d’écriture, vérifiez chaque fichier séparément.
 
-## Robots
-
-L'onglet Robots edite le contenu robots.txt actif. Dans un projet multisite, sSeo peut utiliser des fichiers par site et un fallback vers le fichier racine.
-
-![Robots](../static/img/admin/robots.jpg)
-
-Utilisez robots.txt pour les regles crawler-level. Pour les decisions page-specific `index`, `noindex`, `follow` et `nofollow`, utilisez les champs SEO de la ressource.
-
-## Analytics
-
-Analytics est la premiere section dans l'onglet Configuration. Elle stocke les Google IDs utilises par la couche runtime injection.
-
-- **Google Tag Manager** accepte des IDs separes par des virgules, par exemple `GTM-AAAAAAA`.
-- **Google Analytics 4** accepte des IDs separes par des virgules, par exemple `G-XXXXXXXXXX`.
-
-sSeo valide le format avant enregistrement. Laissez le champ vide si l'integration n'est pas utilisee.
+![robots.txt](../assets/images/robots.jpg)
 
 ## Configuration
 
-La configuration est separee en sections.
+Dans la configuration, saisissez les identifiants Google Tag Manager et Google Analytics 4 dans leurs champs respectifs en les séparant par des virgules. Laissez les champs inutilisés vides. Sélectionnez les paramètres de requête qui doivent déclencher `noindex`.
 
-![Configuration](../static/img/admin/configure.jpg)
+- Google Tag Manager — `GTM-AAAAAAA`
+- Google Analytics 4 — `G-XXXXXXXXXX`
 
-### Indexing
+Choisissez de remplacer les balises meta existantes ou d’ajouter seulement celles qui manquent. Vous pouvez aussi activer la génération du plan du site, choisir les attributs des produits sCommerce pour les modèles et configurer l’ajout ou la suppression de `www.`.
 
-- **Pagination parameter** marque les pages paginees qui ne doivent pas etre indexees. La valeur par defaut est `page`.
-- **Noindex `$_GET`** stocke les query parameters separes par des virgules qui doivent produire noindex.
+![Configuration](../assets/images/configure.jpg)
 
-### Functionality
+## Modèles de métadonnées (PRO)
 
-- **Meta tags mode** controle comment sSeo gere les meta tags deja presents dans les templates.
-  - **Replace** remplace les tags correspondants par la sortie sSeo.
-  - **Fill** ajoute seulement les tags manquants.
-- **Enable redirects** active ou desactive la table des redirections.
-- **Automatic sitemap generation** met a jour sitemap.xml apres les changements de contenu.
+Définissez le titre, la description et les mots-clés par défaut. Remplacez-les dans les champs SEO de chaque page si nécessaire. En cas de conflit, copiez vos modifications, rechargez le formulaire et comparez les valeurs.
 
-### Commerce
+`[*pagetitle*] — [(site_name)]`
 
-Les product attribute aliases exposent certains attributs sCommerce aux SEO templates.
+![Modèles de métadonnées](../assets/images/templates.png)
 
-### Server
+## sMultisite
 
-- **Server type** affiche le reglage de protocole actif dans Evolution CMS.
-- **WWW management** peut ignorer WWW, rediriger vers non-WWW ou rediriger vers WWW.
-
-## Meta Templates
-
-Meta Templates est une surface PRO. Elle definit les fallback title, description et keywords pour les documents et modules integres.
-
-![Templates](../static/img/admin/templates.png)
-
-Les templates peuvent utiliser des placeholders:
-
-- `[*pagetitle*]`
-- `[*longtitle*]`
-- `[(site_name)]`
-
-Utilisez les templates pour des valeurs par defaut coherentes, puis remplacez les pages individuelles avec les champs SEO de ressource.
-
-## Champs SEO de ressource
-
-sSeo ajoute des champs SEO aux ressources et aux editeurs de modules supportes.
-
-Champs frequents:
-
-- robots behavior;
-- meta title;
-- meta description;
-- meta keywords;
-- canonical URL;
-- exclusion sitemap;
-- sitemap priority;
-- change frequency.
-
-Si sLang est active, les donnees SEO peuvent etre stockees par langue. Sans sLang, sSeo utilise le base SEO record.
-
-## Multisite
-
-Quand sMultisite est active, sSeo utilise le `site_key` actif pour robots.txt, sitemap.xml, redirects et SEO records lorsque la runtime a besoin de separer les sites.
-
-Verifiez chaque site apres une modification des canonical redirects, robots rules ou sitemap behavior.
+Renseignez les identifiants d’analyse de chaque site sMultisite. Si un site n’a pas de fichier `robots.txt` dédié, vérifiez celui de la racine. Vérifiez le site sélectionné avant toute modification.

@@ -51,8 +51,6 @@
   },
   "config": {
     "exclude-files": [
-      "/docs",
-      "/docs/**",
       "/.git/*",
       "/.github/*",
       "/.idea/*",

@@ -1,149 +1,75 @@
-# Przewodnik dewelopera
+---
+sidebar_position: 3
+---
 
-## Architektura
+# Poradnik dla programistów
 
-sSeo to pakiet Evolution CMS z manager UI, frontend SEO runtime i integracjami z innymi modulami Seiger.
-
-Glowne elementy:
-
-- `Seiger\sSeo\sSeoServiceProvider` rejestruje migrations, views, translations, config presets, custom evo-ui fields i Livewire components.
-- `Seiger\sSeo\Livewire\ModulePanel` renderuje manager shell i przelacza zakladki bez reload calego manager frame.
-- `evo-ui` renderuje forms, tables, field help, actions, choices i manager styling.
-- `plugins/sSeoPlugin.php` laczy frontend canonical checks, redirects, manager menu, resource SEO tabs i module integration events.
-- `src/sSeo.php` zawiera glowna implementacje runtime facade.
+[Dokumentacja sSeo](README.md) · [Poradnik użytkownika](user-guide.md) · [Informator](reference.md)
 
 ## Instalacja
 
-W katalogu `core`:
+Zainstaluj zgodne wydanie 2.x w katalogu `core/`. Przed aktualizacją wykonaj kopię ustawień i bazy danych. Migracja nadaje nowe uprawnienia roli Administrator o ID 1. Po aktualizacji otwórz formularze ponownie.
 
 ```console
-php artisan package:installrequire seiger/sseo "*"
-php artisan vendor:publish --provider="Seiger\\sSeo\\sSeoServiceProvider"
+php artisan package:installrequire seiger/sseo "^2.0"
+php artisan vendor:publish --provider="Seiger\sSeo\sSeoServiceProvider"
 php artisan migrate
 ```
 
-Dla lokalnych srodowisk Extras:
+W lokalnej instalacji Extras użyj polecenia obsługiwanego przez Twoje środowisko.
 
 ```console
 php artisan extras extras "sSeo"
 ```
 
-## Pliki konfiguracyjne
+## Evo UI · Livewire
 
-Runtime settings:
+- `Seiger\sSeo\sSeoServiceProvider` → `config/module/tabs.php`
+- `Seiger\sSeo\Livewire\ModulePanel` → `config/settings/form.php`, `config/analytics/form.php`
+- `src/Tables/RedirectsTableData.php` → `config/redirects/table.php`
+- `src/Livewire/RobotsEditor.php` → `robots.txt`
+- `src/Livewire/MetaTemplatesEditor.php` → `system_settings`
 
-```text
-core/custom/config/seiger/settings/sSeo.php
-```
+## Integracje
 
-Package defaults:
+sLang · sArticles 2.x · sCommerce · sMultisite · sApi
 
-```text
-config/sSeoSettings.php
-```
-
-Manager UI presets:
-
-- `config/settings/form.php`
-- `config/analytics/form.php`
-- `config/redirects/table.php`
-- `config/module/tabs.php`
-
-## Tabele i modele
-
-sSeo uzywa:
-
-- `s_seo` dla SEO records zasobow i modulow;
-- `s_redirects` dla redirect rules;
-- `Seiger\sSeo\Models\sSeoModel`;
-- `Seiger\sSeo\Models\sRedirect`.
-
-Manager przekierowan jest oparty na `src/Tables/RedirectsTableData.php`.
-
-## Runtime API
-
-Przyklad facade:
+Formularze istniejących dokumentów i produktów wywołują `sSeo.FieldsRender` pod opisem. Koduj wartości dynamiczne w HTML. Własna funkcja zapisu musi sprawdzić uprawnienia do edycji zasobu przed wywołaniem `updateSeoFields`.
 
 ```php
+use Illuminate\Support\Facades\Event;
+
+Event::listen('sSeo.FieldsRender', static function (array $context): string {
+    return '<small>' . e($context['fields']['meta_title'] ?? '') . '</small>';
+});
+```
+
+## PHP API
+
+W sMultisite podaj dodatni identyfikator dokumentu. Generowanie zależy od `generate_sitemap`. Automatyczne przekierowania pomijają `api` i prefiks sApi `SAPI_BASE_PATH`.
+
+```php
+use Seiger\sSeo\Facades\sSeo;
+
 if (evo()->getConfig('check_sSeo', false)) {
     sSeo::generateSitemap((int) $resourceId);
 }
 ```
 
-Wazne metody:
-
-- `sSeo::headInjection()`
-- `sSeo::updateSeoFields($data)`
-- `sSeo::generateSitemap($id = 0)`
-- `sSeo::checkCanonical()`
-- `sSeo::checkMetaTitle()`
-- `sSeo::checkMetaDescription()`
-- `sSeo::checkMetaKeywords()`
-- `sSeo::checkRobots()`
-- `sSeo::config($key, $default = null)`
-
-## Frontend events
-
-`plugins/sSeoPlugin.php` nasluchuje Evolution events:
-
-- `evolution.OnLoadSettings` dla canonical URL redirects.
-- `evolution.OnPageNotFound` dla redirect lookup i multisite robots/sitemap fallback.
-- `evolution.OnWebPagePrerender` dla SEO head injection.
-- `evolution.OnRenderSeoFields` dla reusable resource SEO fields.
-- `evolution.OnDocFormRender` i `evolution.OnDocFormSave` dla resource editor integration.
-
-## Integracje
-
-### sArticles
-
-sSeo nasluchuje article save events i zapisuje SEO data z `resource_type = article`.
-
-### sCommerce
-
-sSeo integruje sie z products i wspiera product attribute aliases dla template placeholders.
-
-### sLang
-
-Gdy sLang jest wlaczony, SEO fields sa zapisywane per jezyk. Bez sLang uzywany jest base SEO record.
-
-### sMultisite
-
-Gdy sMultisite jest wlaczony, robots.txt, sitemap.xml, redirects i SEO records moga uzywac aktywnego site key.
-
-### sApi
-
-sSeo pomija API prefixes podczas frontend canonical redirect checks, aby API requests nie byly przekierowywane jak public pages.
-
-## Robots i Sitemap
-
-Robots i sitemap to runtime files. Logika zapisu musi byc chroniona:
-
-- nie zapisuj poza oczekiwanymi site/root paths;
-- zachowaj jawny multisite fallback behavior;
-- pokazuj manager warnings dla non-writable paths;
-- nie generuj niepoprawnego XML po cichu.
+- `sSeo::checkCanonical()`, `sSeo::checkRobots()`
+- `sSeo::checkMetaTitle()`, `sSeo::checkMetaDescription()`, `sSeo::checkMetaKeywords()`
+- `sSeo::resourceSeoFields($id, $type, $languages, $domainKey)`, `sSeo::updateSeoFields($data)`
+- `config('seiger.settings.sSeo.generate_sitemap')`
+- `Seiger\sSeo\Models\sSeoModel` → `s_seo`
+- `Seiger\sSeo\Models\sRedirect` → `s_redirects`
 
 ## Testy
 
-Uruchom polecenia w katalogu głównym pakietu. Potrzebujesz programu Composer i PHP w wersji 8.4 lub nowszej z rozszerzeniem PDO SQLite.
+Uruchom polecenia w katalogu pakietu z Composerem i PDO SQLite. Do samej kontroli dokumentacji wystarczy PHP.
 
 ```console
+php scripts/docs-check.php
 composer install
 composer test
-```
-
-Testy sprawdzają interfejs menedżera, rejestrują trasy pakietu i wykonują migrację w obu kierunkach w bazie SQLite w pamięci. Nie wymagają instalacji witryny ani istniejącej bazy danych.
-
-### Tylko testy integracyjne
-
-```console
 php vendor/bin/phpunit --testsuite Integration
 ```
-
-## Zasady rozwoju
-
-- Runtime SEO behavior powinien pozostac w sSeo, nie w evo-ui.
-- evo-ui presets powinny byc deklaratywne.
-- Manager-only Livewire components rejestruj tylko w manager mode.
-- Zachowaj legacy route names, dopoki zalezy od nich manager compatibility.
-- Dodawaj targeted tests przy zmianach redirects, settings, robots, templates, sitemap albo resource SEO persistence.

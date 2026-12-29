@@ -1,48 +1,29 @@
-# Documentation sSeo
+---
+id: intro
+slug: /
+sidebar_position: 1
+---
 
-sSeo est un module Evolution CMS pour gerer les regles SEO techniques, les metadonnees des ressources, les redirections, robots.txt, sitemap.xml, les identifiants analytics et les templates SEO depuis le manager.
+# Documentation de sSeo 2.x
 
-L'interface actuelle du manager est construite avec **evo-ui** et **Livewire**. Le module s'ouvre comme un workspace compact avec des onglets pour le statut sitemap, les redirections, robots.txt, la configuration et les meta templates PRO. Les IDs analytics vivent dans l'onglet Configuration.
+[Guide utilisateur](user-guide.md) · [Guide de développement](developer-guide.md) · [Référence](reference.md)
 
-## Guides
+Avec sSeo 2.x, modifiez le titre des pages, redirigez les anciennes URL et vérifiez la date du dernier plan du site. Le gestionnaire utilise Evo UI et Livewire.
 
-- [Guide utilisateur](user-guide.md)
-- [Guide developpeur](developer-guide.md)
+## Gestionnaire → Outils → sSeo
 
-## Fonctionnalites principales
+- **Tableau de bord** — `sitemap.xml`
+- **Redirections** — `301`, `302`, `307`
+- **Robots** — `robots.txt`
+- **Configuration** — Google Tag Manager, Google Analytics 4, `noindex`, WWW
+- **Modèles de métadonnées** — PRO
 
-- Champs SEO pour les ressources Evolution CMS et les modules supportes.
-- Meta title, description, keywords, canonical URL, robots mode, exclusion sitemap, priority et change frequency.
-- Table de redirections 301 et 302.
-- Editeur robots.txt avec support par site pour sMultisite.
-- Generation de sitemap.xml et dashboard de statut.
-- Regles noindex pour la pagination et certains parametres `$_GET`.
-- Reglages canonical redirect pour HTTP/HTTPS et WWW.
-- Google Tag Manager et Google Analytics 4 IDs.
-- Integrations avec sLang, sArticles, sCommerce, sMultisite et sApi.
-- Meta templates PRO pour documents, produits, categories et articles.
+## Intégrations
 
-## Runtime
+Dans sArticles 2.x, la fenêtre affiche un onglet SEO ou une section par langue sLang. Les documents et les articles utilisent le site de la branche parente, les produits utilisent la boutique sélectionnée. Pour chaque langue, la lecture privilégie la ligne du site, puis `default`. La langue par défaut accepte aussi les anciennes lignes `base`.
 
-sSeo utilise:
+## PHP · Evolution CMS · Evo UI
 
-- service provider et plugin events Evolution CMS;
-- formulaires et tables evo-ui pour les ecrans manager;
-- Livewire module panels pour changer d'onglet;
-- Laravel-style config, migrations, translations, routes et views;
-- acces fichier pour robots.txt et sitemap.xml;
-- tables de base de donnees pour SEO records et redirects.
-
-## Fichiers importants
-
-- `config/sSeoSettings.php` - reglages par defaut du module.
-- `config/settings/form.php` - preset du formulaire de configuration.
-- `config/analytics/form.php` - preset du formulaire analytics.
-- `config/redirects/table.php` - preset de la table des redirections.
-- `config/module/tabs.php` - configuration des onglets manager.
-- `src/Livewire/ModulePanel.php` - panneau manager principal.
-- `src/Livewire/RobotsEditor.php` - editeur robots.txt.
-- `src/Livewire/MetaTemplatesEditor.php` - editeur des meta templates PRO.
-- `src/Tables/RedirectsTableData.php` - provider des donnees de redirection.
-- `src/sSeo.php` - implementation runtime facade.
-- `plugins/sSeoPlugin.php` - events Evolution frontend et manager.
+- PHP `^8.4` (8.4, 8.5, 8.6)
+- `evolution-cms/evolution` `^3.5`
+- `evolution-cms/evo-ui` `^1.3`

@@ -3,91 +3,76 @@
 
 declare(strict_types=1);
 
-$root = dirname(__DIR__);
-$docs = $root . '/docs';
-$languages = ['en', 'ua', 'uk', 'pl', 'de', 'fr'];
-$required = ['README.md', 'user-guide.md', 'developer-guide.md'];
-$legacySources = [
-    $docs . '/pages',
-    $docs . '/i18n',
+// Validate only public guides. Local audit notes are outside the publication tree.
+$docs = dirname(__DIR__) . '/docs';
+$manifest = json_decode(file_get_contents($docs . '/docs.json'), true, 512, JSON_THROW_ON_ERROR);
+$locales = ['uk', 'en', 'de', 'fr', 'pl'];
+$pages = [
+    'overview' => 'README.md',
+    'user' => 'user-guide.md',
+    'developer' => 'developer-guide.md',
+    'reference' => 'reference.md',
 ];
 $errors = [];
-
-foreach ($legacySources as $legacySource) {
-    if (is_dir($legacySource)) {
-        $errors[] = 'Legacy Docusaurus docs source is still present: ' . relative($legacySource, $root);
+if (($manifest['package'] ?? null) !== 'seiger/sseo' || ($manifest['canonicalLocale'] ?? null) !== 'uk'
+    || ($manifest['legacy'] ?? null) !== false
+    || array_diff($locales, array_keys($manifest['locales'] ?? []))
+    || array_diff(array_keys($manifest['locales'] ?? []), $locales)) {
+    $errors[] = 'Unexpected package, branch or locale registry.';
+}
+foreach ($pages as $key => $page) {
+    if (($manifest['entrypoints'][$key]['path'] ?? null) !== 'uk/' . $page) {
+        $errors[] = "Invalid entrypoint: $key";
     }
 }
-
-foreach ($languages as $language) {
-    foreach ($required as $file) {
-        $path = $docs . '/' . $language . '/' . $file;
-        if (!is_file($path)) {
-            $errors[] = 'Missing required docs file: ' . relative($path, $root);
+foreach (['pages', 'i18n', 'ua', 'package.json', 'docusaurus.config.ts'] as $obsolete) {
+    if (file_exists("$docs/$obsolete")) {
+        $errors[] = "Unexpected legacy source: $obsolete";
+    }
+}
+$files = ["$docs/README.md"];
+foreach ($locales as $locale) {
+    foreach ($pages as $page) {
+        $files[] = "$docs/$locale/$page";
+    }
+}
+$base = realpath($docs) . DIRECTORY_SEPARATOR;
+foreach ($files as $file) {
+    if (!is_file($file)) {
+        $errors[] = "Missing $file";
+        continue;
+    }
+    $text = file_get_contents($file);
+    if (!preg_match('/^# .+/m', $text)) {
+        $errors[] = "Missing title in $file";
+    }
+    if ($file !== "$docs/README.md") {
+        $name = basename($file);
+        preg_match_all('/^(#+) /m', $text, $sections);
+        preg_match_all('/`([^`\r\n]+)`/', $text, $terms);
+        preg_match_all('/```.*?```/s', $text, $examples);
+        sort($terms[1]);
+        $signature = [$sections[1], $terms[1], $examples[0]];
+        $canonical[$name] ??= $signature;
+        if ($signature !== $canonical[$name]) {
+            $errors[] = "Sections, identifiers or code examples differ from uk/$name in $file";
         }
     }
-}
-
-foreach (markdownFiles($docs) as $file) {
-    $content = (string) file_get_contents($file);
-
-    preg_match_all('/!?\[[^\]]*\]\(([^)]+)\)/', $content, $matches);
-    foreach ($matches[1] ?? [] as $target) {
-        $target = trim((string) $target);
-        if ($target === '' || isExternal($target) || str_starts_with($target, '#')) {
+    // Skip code examples such as a date format with optional fractional seconds.
+    $prose = preg_replace('/```.*?```|`[^`\r\n]*`/s', '', $text);
+    preg_match_all('~\[[^\]\n]*\]\(([^)\n]+)\)~', $prose, $links);
+    foreach ($links[1] as $target) {
+        if (preg_match('~^(?:https?://|mailto:|#)~i', $target)) {
             continue;
         }
-
-        $pathOnly = explode('#', $target, 2)[0];
-        $pathOnly = explode('?', $pathOnly, 2)[0];
-        if ($pathOnly === '') {
-            continue;
-        }
-
-        $absolute = str_starts_with($pathOnly, '/img/')
-            ? realpath($docs . '/static' . $pathOnly)
-            : realpath(dirname($file) . '/' . $pathOnly);
-        if ($absolute === false || !str_starts_with($absolute, realpath($docs) ?: $docs)) {
-            $errors[] = relative($file, $root) . ' has broken local link: ' . $target;
+        $path = realpath(dirname($file) . '/' . rawurldecode(strtok($target, '?#')));
+        if (!$path || !is_file($path) || !str_starts_with($path, $base)) {
+            $errors[] = "Broken local link in $file: $target";
         }
     }
 }
-
-if ($errors !== []) {
-    foreach ($errors as $error) {
-        fwrite(STDERR, '[FAIL] ' . $error . PHP_EOL);
-    }
+if ($errors) {
+    fwrite(STDERR, implode(PHP_EOL, $errors) . PHP_EOL);
     exit(1);
 }
-
-echo 'sSeo docs check OK' . PHP_EOL;
-
-function markdownFiles(string $dir): array
-{
-    $iterator = new RecursiveIteratorIterator(
-        new RecursiveDirectoryIterator($dir, RecursiveDirectoryIterator::SKIP_DOTS),
-    );
-
-    $files = [];
-    foreach ($iterator as $file) {
-        if ($file instanceof SplFileInfo && $file->isFile() && strtolower($file->getExtension()) === 'md') {
-            $files[] = $file->getPathname();
-        }
-    }
-
-    sort($files);
-
-    return $files;
-}
-
-function isExternal(string $target): bool
-{
-    return (bool) preg_match('/^(?:[a-z][a-z0-9+.-]*:|\/\/)/i', $target);
-}
-
-function relative(string $path, string $root): string
-{
-    $root = rtrim($root, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR;
-
-    return str_starts_with($path, $root) ? substr($path, strlen($root)) : $path;
-}
+printf("sSeo docs OK (%d pages per locale, %d locales)\n", count($pages), count($locales));

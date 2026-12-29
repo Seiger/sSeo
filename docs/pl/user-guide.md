@@ -1,120 +1,58 @@
-# Przewodnik uzytkownika
+---
+sidebar_position: 2
+---
 
-## Gdzie otworzyc sSeo
+# Poradnik użytkownika
 
-Otworz **Manager -> Tools -> sSeo**. Modul dziala wewnatrz managera Evolution CMS i utrzymuje swoje zakladki w jednym workspace.
+[Dokumentacja sSeo](README.md) · [Poradnik dla programistów](developer-guide.md) · [Informator](reference.md)
 
-Glowne zakladki:
+Otwórz **Panel → Narzędzia → sSeo**. Jeśli brakuje zakładki, sprawdź uprawnienia roli i ustawienia modułu. Zrzuty ekranu pokazują wersję 1.x. W wersji 2.x układ się zmienił.
 
-- **Dashboard** - status sitemap i ostatnia aktywnosc SEO.
-- **Redirects** - zarzadzanie przekierowaniami 301/302.
-- **Robots** - edytor robots.txt.
-- **Analytics** - Google Tag Manager i Google Analytics 4 IDs.
-- **Configuration** - indeksowanie, funkcje, commerce i ustawienia serwera.
-- **Meta Templates** - szablony PRO, gdy powierzchnia PRO jest dostepna.
+## Pulpit
 
-## Dashboard
+Po zmianie treści sprawdź liczbę adresów URL i datę wygenerowania `sitemap.xml` dla każdej witryny. Jeśli brakuje pliku, sprawdź automatyczne generowanie i uprawnienia serwera do zapisu.
 
-Dashboard pokazuje aktualny plik sitemap, liczbe URL, date ostatniego generowania i ostatnia aktywnosc.
+![Pulpit](../assets/images/dashboard.jpg)
 
-![Dashboard](../static/img/admin/dashboard.jpg)
+## Zasoby
 
-Sprawdzaj te zakladke po zmianie tresci lub ustawien sitemap, aby potwierdzic, ze generowanie nadal dziala poprawnie.
+Otwórz dokument, produkt lub artykuł. Wybierz język, wpisz tytuł, opis i słowa kluczowe, a następnie zapisz zasób. W razie potrzeby ustaw adres kanoniczny i dyrektywę robots. Możesz też wykluczyć adres z mapy witryny lub podać priorytet i częstotliwość zmian.
 
-## Redirects
+Wybierz witrynę i język, a następnie sprawdź źródło HTML strony. Do testu przekierowania użyj starej ścieżki, pod którą nie ma już zasobu.
 
-Przekierowania pomagaja obslugiwac stare lub brakujace URL bez edycji konfiguracji serwera.
+## Przekierowania
 
-Typowy workflow:
+Reguły działają, gdy CMS nie znajdzie strony. Włącz przekierowania w konfiguracji. Podaj starą ścieżkę bez domeny, wybierz jedną lub wszystkie witryny i wpisz nową ścieżkę albo pełny adres HTTP(S). Wybierz `301` dla przekierowania stałego, `302` lub `307` dla tymczasowego. Zapisz regułę i sprawdź stary adres.
 
-1. Otworz **Redirects**.
-2. Dodaj stary URL bez domeny strony.
-3. Dodaj nowy URL lub absolutny target.
-4. Wybierz typ: `301` dla stalego przekierowania lub `302` dla tymczasowego.
-5. Zapisz i sprawdz stary URL w przegladarce.
+`old-page` → `/new-page` · `301`
 
-![Redirects](../static/img/admin/redirects.jpg)
+![Przekierowania](../assets/images/redirects.jpg)
 
-Gdy sMultisite jest wlaczony, przekierowania moga byc przypisane do site key. Przekierowania globalne moga byc wspoldzielone tam, gdzie pozwala na to konfiguracja.
+## robots.txt
 
-## Robots
+Wybierz plik witryny i zapisz reguły dla robotów. Do indeksowania pojedynczej strony użyj jej pola robots. Jeśli ktoś zmienił plik, skopiuj swoją wersję przed odświeżeniem formularza i porównaj obie wersje. Po błędzie zapisu sprawdź każdy plik osobno.
 
-Zakladka Robots edytuje aktywna zawartosc robots.txt. W projekcie multisite sSeo moze pracowac z plikami per-site i fallbackiem do pliku root.
+![robots.txt](../assets/images/robots.jpg)
 
-![Robots](../static/img/admin/robots.jpg)
+## Konfiguracja
 
-Uzywaj robots.txt do regul crawler-level. Do decyzji page-specific `index`, `noindex`, `follow` i `nofollow` uzywaj pol SEO zasobu.
+W konfiguracji wpisz identyfikatory Google Tag Manager i Google Analytics 4 w odpowiednich polach, oddzielając je przecinkami. Nieużywane pola pozostaw puste. Wybierz parametry zapytania, które mają włączać `noindex`.
 
-## Analytics
+- Google Tag Manager — `GTM-AAAAAAA`
+- Google Analytics 4 — `G-XXXXXXXXXX`
 
-Zakladka Analytics przechowuje Google IDs uzywane przez warstwe runtime injection.
+Wybierz, czy zastąpić istniejące metatagi, czy dodać tylko brakujące. Możesz też włączyć generowanie mapy witryny, wybrać atrybuty produktów sCommerce dla szablonów i ustawić dodawanie lub usuwanie `www.`.
 
-- **Google Tag Manager** przyjmuje IDs po przecinku, np. `GTM-AAAAAAA`.
-- **Google Analytics 4** przyjmuje IDs po przecinku, np. `G-XXXXXXXXXX`.
+![Konfiguracja](../assets/images/configure.jpg)
 
-sSeo waliduje format ID przed zapisem. Pozostaw pole puste, jesli integracja nie jest uzywana.
+## Szablony metadanych (PRO)
 
-## Configuration
+Ustaw domyślny tytuł, opis i słowa kluczowe. Zmień je dla poszczególnych stron w polach SEO. W razie konfliktu skopiuj swoje zmiany, odśwież formularz i porównaj wartości.
 
-Konfiguracja jest podzielona na sekcje.
+`[*pagetitle*] — [(site_name)]`
 
-![Configuration](../static/img/admin/configure.jpg)
+![Szablony metadanych](../assets/images/templates.png)
 
-### Indexing
+## sMultisite
 
-- **Pagination parameter** oznacza parametr stron paginacji, ktore nie powinny byc indeksowane. Domyslnie `page`.
-- **Noindex `$_GET`** przechowuje liste parametrow query po przecinku, ktore powinny dawac noindex.
-
-### Functionality
-
-- **Meta tags mode** okresla, jak sSeo obsluguje meta tags obecne juz w szablonie.
-  - **Replace** nadpisuje pasujace tags przez output sSeo.
-  - **Fill** dodaje tylko brakujace tags.
-- **Enable redirects** wlacza lub wylacza tabele przekierowan.
-- **Automatic sitemap generation** aktualizuje sitemap.xml po zmianach tresci.
-
-### Commerce
-
-Aliasy atrybutow produktu udostepniaja wybrane atrybuty sCommerce w szablonach SEO.
-
-### Server
-
-- **Server type** pokazuje aktywne ustawienie protokolu Evolution CMS.
-- **WWW management** moze ignorowac WWW, przekierowywac na non-WWW albo na WWW.
-
-## Meta Templates
-
-Meta Templates to powierzchnia PRO. Definiuje fallback title, description i keywords dla dokumentow oraz zintegrowanych modulow.
-
-![Templates](../static/img/admin/templates.png)
-
-Szablony moga uzywac placeholders:
-
-- `[*pagetitle*]`
-- `[*longtitle*]`
-- `[(site_name)]`
-
-Uzywaj templates dla spojnych wartosci domyslnych, a pojedyncze strony nadpisuj przez pola SEO zasobu.
-
-## Pola SEO zasobu
-
-sSeo dodaje pola SEO do zasobow i wspieranych edytorow modulow.
-
-Typowe pola:
-
-- robots behavior;
-- meta title;
-- meta description;
-- meta keywords;
-- canonical URL;
-- wykluczenie z sitemap;
-- sitemap priority;
-- change frequency.
-
-Jesli sLang jest wlaczony, dane SEO moga byc zapisywane per jezyk. Bez sLang sSeo uzywa bazowego rekordu SEO.
-
-## Multisite
-
-Gdy sMultisite jest wlaczony, sSeo uzywa aktywnego `site_key` dla robots.txt, sitemap.xml, redirects i SEO records tam, gdzie runtime wymaga separacji stron.
-
-Po zmianie canonical redirects, robots rules lub sitemap behavior sprawdz kazda strone osobno.
+Podaj osobne identyfikatory analityki dla każdej witryny sMultisite. Jeśli witryna nie ma własnego pliku `robots.txt`, sprawdź plik w katalogu głównym. Przed edycją sprawdź wybór witryny.

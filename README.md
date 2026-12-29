@@ -11,8 +11,8 @@
 
 # Welcome to sSeo!
 
-Elevate your website's visibility and performance on search engines with **sSeo**, 
-a robust SEO tools package meticulously crafted for Evolution CMS and Blade templates. 
+Elevate your website's visibility and performance on search engines with **sSeo**,
+a robust SEO tools package meticulously crafted for Evolution CMS and Blade templates.
 Designed to empower website administrators and developers, this feature-rich plugin is
 your go-to solution for comprehensive SEO optimization.
 
@@ -37,7 +37,7 @@ this plugin provides the tools you need for a competitive edge in the digital la
 - [x] Include or exclude documents from xml sitemap.
 - [x] On page Robots index/follow settings.
 - [x] Noindex for Pagination and Custom $_GET Parameters.
-- [x] 30x Redirects for Resolving 404 Errors.
+- [x] 301, 302 and 307 redirects for Resolving 404 Errors.
 - [x] HTTP(S) and WWW Redirects.
 - [x] Manage robots.txt file via Admin Panel.
 - [ ] Open Graph Protocol Integration.
@@ -52,9 +52,10 @@ this plugin provides the tools you need for a competitive edge in the digital la
 - [ ] Real-time SEO Analytics
 - [ ] Floating frontend SEO panel for managers/admins only
 
-## Requirements
-- Evolution CMS **3.2.7+**
-- PHP **8.4+**
+## Compatibility
+
+- Evolution CMS **^3.5** and Evo UI **^1.3**
+- PHP **^8.4** (8.4, 8.5 and 8.6)
 - Composer **2.2+**
 - One of: **MySQL 8.0+** / **MariaDB 10.5+** / **PostgreSQL 10+** / **SQLite 3.25+**
 
@@ -63,12 +64,14 @@ this plugin provides the tools you need for a competitive edge in the digital la
 Localized documentation lives in `docs/`:
 
 - [English](docs/en/README.md)
-- [Ukrainian](docs/ua/README.md)
+- [Ukrainian](docs/uk/README.md)
 - [Polish](docs/pl/README.md)
 - [German](docs/de/README.md)
 - [French](docs/fr/README.md)
 
-Each language contains a user guide and a developer guide for the evo-ui + Livewire manager module.
+The [user guide](docs/en/user-guide.md) covers the manager. The [developer guide](docs/en/developer-guide.md) covers installation, the API and testing. See the [reference](docs/en/reference.md) for permissions, settings and events.
+
+[Public documentation](https://seiger.github.io/sSeo/) · [1.x archive](https://seiger.github.io/sSeo/1.x/)
 
 ## Manager access in 2.x
 
@@ -122,30 +125,13 @@ The package checks its manager views and runs PHPUnit against local dependencies
 
 CI also runs PHPUnit on PHP 8.4, 8.5 and 8.6 with the Evolution 3.5.12 and 3.6.x dependency profiles. To use a prepared core with Evo UI 1.3 and Livewire, set `PACKAGE_AUTOLOAD` to its absolute `core/vendor/autoload.php` path and run PHPUnit 11.5 with `-c phpunit.xml.dist`. CI uses the standalone PHPUnit PHAR to keep the two dependency trees separate.
 
-## Install by artisan package installer
+## Installation
 
-Go to You /core/ folder:
+From the site root, install a compatible 2.x release. Back up the database and custom settings before upgrading.
 
 ```console
 cd core
-```
-
-```console
-composer update
-```
-
-Run php artisan command
-
-```console
-php artisan package:installrequire seiger/sseo "*"
-```
-
-```console
+php artisan package:installrequire seiger/sseo "^2.0"
 php artisan vendor:publish --provider="Seiger\sSeo\sSeoServiceProvider"
-```
-
-```console
 php artisan migrate
 ```
-
-[See full documentation here](https://seiger.github.io/sSeo/)

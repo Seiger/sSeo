@@ -1,120 +1,58 @@
+---
+sidebar_position: 2
+---
+
 # Benutzerhandbuch
 
-## Wo sSeo geoeffnet wird
+[sSeo-Dokumentation](README.md) · [Entwicklerhandbuch](developer-guide.md) · [Referenz](reference.md)
 
-Oeffne **Manager -> Tools -> sSeo**. Das Modul laeuft innerhalb des Evolution CMS Managers und behaelt seine Tabs in einem Workspace.
+Öffnen Sie **Manager → Werkzeuge → sSeo**. Fehlt ein Reiter, prüfen Sie die Rollenrechte und Moduleinstellungen. Die Abbildungen zeigen 1.x. In 2.x sind die Bedienelemente anders angeordnet.
 
-Die Haupt-Tabs:
+## Übersicht
 
-- **Dashboard** - Sitemap-Status und letzte SEO-Aktivitaet.
-- **Redirects** - Verwaltung von 301/302 Weiterleitungen.
-- **Robots** - robots.txt Editor.
-- **Analytics** - Google Tag Manager und Google Analytics 4 IDs.
-- **Configuration** - Indexierung, Funktionen, Commerce und Servereinstellungen.
-- **Meta Templates** - PRO Templates, wenn die PRO-Oberflaeche verfuegbar ist.
+Prüfen Sie nach Änderungen für jede Website die URL-Anzahl und das Erstellungsdatum der `sitemap.xml`. Fehlt die Datei, prüfen Sie die automatische Erstellung und die Schreibrechte des Servers.
 
-## Dashboard
+![Übersicht](../assets/images/dashboard.jpg)
 
-Das Dashboard zeigt die aktuelle Sitemap-Datei, URL-Anzahl, das letzte Generierungsdatum und letzte Aktivitaeten.
+## Ressourcen
 
-![Dashboard](../static/img/admin/dashboard.jpg)
+Öffnen Sie ein Dokument, ein Produkt oder einen Artikel. Wählen Sie die Sprache, geben Sie Titel, Beschreibung und Schlüsselwörter ein und speichern Sie die Ressource. Bei Bedarf setzen Sie die kanonische URL und die Robots-Anweisung. Sie können die URL aus der Sitemap ausschließen oder Priorität und Änderungshäufigkeit angeben.
 
-Pruefe diesen Tab nach Aenderungen an Content oder Sitemap-Einstellungen, um sicherzustellen, dass die Generierung stabil bleibt.
+Wählen Sie Website und Sprache und prüfen Sie den HTML-Quelltext. Testen Sie Weiterleitungen mit einem alten Pfad, unter dem keine Ressource mehr liegt.
 
-## Redirects
+## Weiterleitungen
 
-Weiterleitungen helfen, alte oder fehlende URLs ohne Server-Konfiguration umzuleiten.
+Die Regeln greifen, wenn das CMS eine Seite nicht findet. Aktivieren Sie Weiterleitungen in der Konfiguration. Geben Sie den alten Pfad ohne Domain ein, wählen Sie eine oder alle Websites und geben Sie einen neuen Pfad oder eine absolute HTTP(S)-URL an. Wählen Sie `301` für dauerhafte, `302` oder `307` für vorübergehende Weiterleitungen. Speichern und prüfen Sie die alte URL.
 
-Typischer Ablauf:
+`old-page` → `/new-page` · `301`
 
-1. Oeffne **Redirects**.
-2. Fuege die alte URL ohne Domain hinzu.
-3. Fuege die neue URL oder ein absolutes Ziel hinzu.
-4. Waehle `301` fuer dauerhaft oder `302` fuer temporaer.
-5. Speichere und teste die alte URL im Browser.
+![Weiterleitungen](../assets/images/redirects.jpg)
 
-![Redirects](../static/img/admin/redirects.jpg)
+## robots.txt
 
-Wenn sMultisite aktiviert ist, koennen Redirects an einen site key gebunden werden. Globale Redirects koennen dort geteilt werden, wo die Konfiguration es erlaubt.
+Wählen Sie die Datei der Website und speichern Sie die Crawling-Regeln. Für die Indexierung einer Seite verwenden Sie deren Robots-Feld. Hat jemand die Datei geändert, kopieren Sie Ihren Entwurf vor dem Neuladen und vergleichen Sie beide Fassungen. Prüfen Sie nach einem Schreibfehler jede Datei einzeln.
 
-## Robots
+![robots.txt](../assets/images/robots.jpg)
 
-Der Robots-Tab bearbeitet den aktiven robots.txt Inhalt. In Multisite-Projekten kann sSeo mit Dateien pro Site und einem Fallback zur Root-Datei arbeiten.
+## Konfiguration
 
-![Robots](../static/img/admin/robots.jpg)
+Tragen Sie die IDs von Google Tag Manager und Google Analytics 4 in der Konfiguration jeweils durch Kommas getrennt ein. Lassen Sie ungenutzte Felder leer. Wählen Sie die Abfrageparameter, die `noindex` auslösen sollen.
 
-Nutze robots.txt fuer crawler-level Regeln. Fuer page-specific `index`, `noindex`, `follow` und `nofollow` nutze die SEO-Felder der Ressource.
+- Google Tag Manager — `GTM-AAAAAAA`
+- Google Analytics 4 — `G-XXXXXXXXXX`
 
-## Analytics
+Ersetzen Sie vorhandene Meta-Tags oder ergänzen Sie nur fehlende. Sie können auch die Sitemap-Erstellung aktivieren, sCommerce-Produktattribute für Vorlagen auswählen und festlegen, ob `www.` hinzugefügt oder entfernt wird.
 
-Der Analytics-Tab speichert Google IDs fuer die Runtime-Injection.
+![Konfiguration](../assets/images/configure.jpg)
 
-- **Google Tag Manager** akzeptiert IDs mit Komma, z. B. `GTM-AAAAAAA`.
-- **Google Analytics 4** akzeptiert IDs mit Komma, z. B. `G-XXXXXXXXXX`.
+## Meta-Vorlagen (PRO)
 
-sSeo validiert das ID-Format vor dem Speichern. Lasse das Feld leer, wenn die Integration nicht verwendet wird.
+Legen Sie Titel, Beschreibung und Schlüsselwörter als Standard fest. Überschreiben Sie diese in den SEO-Feldern einzelner Seiten. Kopieren Sie bei einem Konflikt Ihre Änderungen, laden Sie das Formular neu und vergleichen Sie die Werte.
 
-## Configuration
+`[*pagetitle*] — [(site_name)]`
 
-Die Konfiguration ist in Sektionen gegliedert.
+![Meta-Vorlagen](../assets/images/templates.png)
 
-![Configuration](../static/img/admin/configure.jpg)
+## sMultisite
 
-### Indexing
-
-- **Pagination parameter** markiert paginierte Seiten, die nicht indexiert werden sollen. Standard ist `page`.
-- **Noindex `$_GET`** speichert Query-Parameter mit Komma, die noindex ausloesen sollen.
-
-### Functionality
-
-- **Meta tags mode** steuert, wie sSeo mit bereits vorhandenen Meta Tags im Template arbeitet.
-  - **Replace** ersetzt passende Tags durch sSeo output.
-  - **Fill** fuegt nur fehlende Tags hinzu.
-- **Enable redirects** aktiviert oder deaktiviert die Redirect-Tabelle.
-- **Automatic sitemap generation** aktualisiert sitemap.xml bei Content-Aenderungen.
-
-### Commerce
-
-Product attribute aliases stellen ausgewaehlte sCommerce Attribute fuer SEO Templates bereit.
-
-### Server
-
-- **Server type** zeigt das aktive Protocol Setting von Evolution CMS.
-- **WWW management** kann WWW ignorieren, auf non-WWW oder auf WWW weiterleiten.
-
-## Meta Templates
-
-Meta Templates sind eine PRO-Oberflaeche. Sie definieren fallback title, description und keywords fuer Dokumente und integrierte Module.
-
-![Templates](../static/img/admin/templates.png)
-
-Templates koennen Platzhalter nutzen:
-
-- `[*pagetitle*]`
-- `[*longtitle*]`
-- `[(site_name)]`
-
-Nutze Templates fuer konsistente Defaults und ueberschreibe einzelne Seiten ueber Ressourcen-SEO-Felder.
-
-## Ressourcen-SEO-Felder
-
-sSeo fuegt SEO-Felder zu Ressourcen und unterstuetzten Modul-Editoren hinzu.
-
-Typische Felder:
-
-- robots behavior;
-- meta title;
-- meta description;
-- meta keywords;
-- canonical URL;
-- Sitemap-Ausschluss;
-- sitemap priority;
-- change frequency.
-
-Wenn sLang aktiviert ist, koennen SEO-Daten pro Sprache gespeichert werden. Ohne sLang nutzt sSeo den base SEO record.
-
-## Multisite
-
-Wenn sMultisite aktiviert ist, nutzt sSeo den aktiven `site_key` fuer robots.txt, sitemap.xml, redirects und SEO records, wenn die Runtime Site-Trennung braucht.
-
-Pruefe jede Site separat nach Aenderungen an canonical redirects, robots rules oder sitemap behavior.
+Geben Sie für jede sMultisite-Website eigene Analyse-IDs ein. Fehlt die eigene `robots.txt`, prüfen Sie die Datei im Stammverzeichnis. Prüfen Sie die Website vor der Bearbeitung.
