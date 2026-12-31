@@ -8,6 +8,7 @@ use Illuminate\Events\Dispatcher;
 use Illuminate\Routing\Router;
 use Illuminate\Support\Facades\Event;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Seiger\sSeo\Tests\Fixtures\OriginRedirect\Context;
 use Seiger\sSeo\Tests\Fixtures\OriginRedirect\RedirectObserved;
@@ -75,6 +76,41 @@ class TrustedOriginListenerTest extends TestCase
         Context::$headers = [];
         Context::$redirects = [];
         Context::$settings = [];
+    }
+
+    /**
+     * sLang can publish a language folder that differs from the locale code.
+     * Older installations may leave the base URL at the installation root.
+     *
+     * @since 1.5.0
+     */
+    #[TestWith(['/shop/ua/', '/shop/ua/'])]
+    #[TestWith(['/shop/ua/', '/shop/ua/?page=2'])]
+    #[TestWith(['/shop/', '/shop/uk/'])]
+    public function testLanguageHomeKeepsItsTrailingSlash(string $baseUrl, string $uri): void
+    {
+        Context::$core = $this->core(['check_sLang' => true, 'base_url' => $baseUrl]);
+        Context::$core->method('getLocale')->willReturn('uk');
+        $_SERVER['REQUEST_URI'] = $uri;
+
+        self::assertSame([null], Event::dispatch('evolution.OnLoadSettings', [[]]));
+        self::assertSame([], Context::$redirects);
+    }
+
+    /**
+     * A document under the mapped language root still needs its friendly suffix.
+     *
+     * @since 1.5.0
+     */
+    public function testLocalizedDocumentStillGetsItsSuffix(): void
+    {
+        Context::$core = $this->core(['check_sLang' => true, 'base_url' => '/shop/ua/']);
+        Context::$core->method('getLocale')->willReturn('uk');
+        $_SERVER['REQUEST_URI'] = '/shop/ua/catalog?page=2';
+
+        $this->expectException(RedirectObserved::class);
+        $this->expectExceptionMessage('http://example.test/shop/ua/catalog.html?page=2');
+        Event::dispatch('evolution.OnLoadSettings', [[]]);
     }
 
     /**
