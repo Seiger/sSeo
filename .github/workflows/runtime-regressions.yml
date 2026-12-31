@@ -50,7 +50,7 @@ jobs:
             git -C .test-core apply --check "$GITHUB_WORKSPACE/tests/ci/evolution35-csrf-null-action.patch"
             git -C .test-core apply "$GITHUB_WORKSPACE/tests/ci/evolution35-csrf-null-action.patch"
           fi
-          composer update --working-dir=.test-core/core nesbot/carbon --with=nesbot/carbon:3.15.2 --minimal-changes --no-dev --no-scripts --no-plugins --no-interaction --no-progress --prefer-dist
+          composer update --working-dir=.test-core/core nesbot/carbon --with=nesbot/carbon:3.17.0 --minimal-changes --no-dev --no-scripts --no-plugins --no-interaction --no-progress --prefer-dist
           if [ -f .test-core/core/functions/patch-illuminate.php ]; then
             php .test-core/core/functions/patch-illuminate.php
           fi
