@@ -91,7 +91,14 @@ Event::listen('evolution.OnLoadSettings', function($params) {
         if (!$preserveUri) {
             if ($friendly) {
                 $suffix = (string)evo()->getConfig('friendly_url_suffix', '');
-                $langIndex = evo()->getConfig('check_sLang', false) ? $root . evo()->getLocale() . '/' : '';
+                $langIndex = '';
+                if (evo()->getConfig('check_sLang', false)) {
+                    // sLang localizes base_url before this listener. Its URL segment can differ from the locale.
+                    $localized = rtrim((string)evo()->getConfig('base_url', $root), '/') . '/';
+                    $langIndex = $localized !== $root && str_starts_with($localized, $root)
+                        ? $localized
+                        : $root . evo()->getLocale() . '/';
+                }
                 if ($path !== $root && $path !== rtrim($root, '/') && RedirectGuard::needsSuffix($path, $suffix, $langIndex)) {
                     $path .= $suffix;
                 }
